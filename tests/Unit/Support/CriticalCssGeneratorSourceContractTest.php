@@ -97,7 +97,7 @@ it('continues canonical same origin requests without refetching an intercepted r
         ->toContain('await route.continue()');
 });
 
-it('continues rewritten asset requests without refetching an intercepted route', function (): void {
+it('refetches rewritten asset requests instead of continuing a cross-protocol override', function (): void {
     $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
 
     if (! is_string($source)) {
@@ -114,10 +114,17 @@ it('continues rewritten asset requests without refetching an intercepted route',
         throw new RuntimeException('Unable to locate the rewritten asset route branch.');
     }
 
+    // route.continue() has never supported overriding a request's protocol, and
+    // this branch always crosses https -> http (the public target origin to the
+    // private loopback origin), so it must refetch and fulfil like the
+    // navigation branch below rather than continue with a rewritten url. Unlike
+    // navigation, nothing here checks page.url()/response.ok() afterwards, so
+    // redirects are left to resolve inside the fetch (no maxRedirects: 0).
     expect($matches['branch'])
-        ->toContain('await route.continue({ url: requestUrl.href, headers })')
-        ->not->toContain('route.fetch')
-        ->not->toContain('route.fulfill');
+        ->toContain('const response = await route.fetch({ url: requestUrl.href, headers })')
+        ->toContain('await route.fulfill({ response })')
+        ->not->toContain('await route.continue(')
+        ->not->toContain('maxRedirects');
 
     expect($source)
         ->toContain('const isNavigationRequest')

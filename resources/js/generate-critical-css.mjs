@@ -240,9 +240,11 @@ const capture = async ({ target }) => {
 
         if (requestUrl.origin === privateRequestUrl.origin) {
             // Private HTML navigation needs fetch/fulfill so the validated Host
-            // header survives the loopback request. Asset requests are handled
-            // with route.continue below; refetching and fulfilling those routes
-            // can race Playwright's redirect handling and double-handle a route.
+            // header survives the loopback request. Requests already on the
+            // private origin (no scheme/host rewrite needed) still use plain
+            // route.continue below — only cross-origin subresource rewrites
+            // (further down) need fetch/fulfill, for the same Host-delivery
+            // reason plus route.continue()'s own same-scheme requirement.
             const headers = {
                 ...route.request().headers(),
                 ...extraHTTPHeaders,
@@ -275,6 +277,11 @@ const capture = async ({ target }) => {
             requestUrl.origin === targetUrl.origin &&
             privateRequestUrl.origin !== targetUrl.origin
         ) {
+            // route.continue() refuses a URL override that changes the scheme and
+            // Chromium drops a Host override on a continued request, so public-origin
+            // subresources are refetched from the private origin and fulfilled.
+            // Redirects are followed inside the fetch: the browser never sees a 3xx,
+            // so Playwright's redirect handling (which bypasses this handler) never runs.
             requestUrl.protocol = privateRequestUrl.protocol
             requestUrl.host = privateRequestUrl.host
 
@@ -286,7 +293,8 @@ const capture = async ({ target }) => {
             }
             delete headers.Host
 
-            await route.continue({ url: requestUrl.href, headers })
+            const response = await route.fetch({ url: requestUrl.href, headers })
+            await route.fulfill({ response })
 
             return
         }
