@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 return [
+    'state_unverified' => 'Unverified',
+    'storage_unverified' => 'Storage writability has not been verified. No probe file was written.',
+    'storage_probe' => 'Run capell:frontend-optimizer:status --probe-storage to write and remove temporary probe files.',
     'artifact_state' => [
         'empty_disabled' => 'Critical CSS automatic generation is disabled, so no public URLs are expected to be enrolled.',
         'empty_failed' => 'Critical CSS automatic generation is enabled, but no public URLs have enrolled for generation.',

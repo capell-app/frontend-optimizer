@@ -10,7 +10,9 @@ use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CriticalCssGeneratorRuntime;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Process\Process;
@@ -49,6 +51,7 @@ function installFrontendOptimizerStatusBrowser(): void
         ['PLAYWRIGHT_BROWSERS_PATH' => $browsersPath],
     );
     $process->mustRun();
+
     $executable = trim($process->getOutput());
     File::ensureDirectoryExists(dirname($executable));
     File::put($executable, '#!/bin/sh');
@@ -147,6 +150,57 @@ it('reports per-url exists missing stale and oversize states with attempt eviden
         ->assertFailed();
 });
 
+it('rejects an undersized artifact even when storage probes succeed', function (): void {
+    $path = 'capell/frontend-optimizer/critical-css/undersized.css';
+    putFrontendOptimizerStatusCss($path, '.ready{display:block}');
+    createFrontendOptimizerStatusArtifact('https://example.test/undersized', OptimizationStatus::Generated->value, $path);
+
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "stale"')
+        ->assertFailed();
+});
+
+it('keeps the manifest status command read-only and reports unverified storage', function (): void {
+    $path = 'capell/frontend-optimizer/critical-css/read-only.css';
+    putFrontendOptimizerStatusCss($path, str_repeat('.ready{display:block}', 16));
+    createFrontendOptimizerStatusArtifact('https://example.test/read-only', OptimizationStatus::Generated->value, $path);
+    $disk = Mockery::mock(Storage::disk('local'));
+    $disk->shouldNotReceive('put', 'delete', 'writeStream', 'makeDirectory');
+    Storage::shouldReceive('disk')->with('local')->andReturn($disk);
+    Bus::fake();
+    $manifest = json_decode(File::get(__DIR__ . '/../../../capell.json'), true, flags: JSON_THROW_ON_ERROR);
+    if (! is_array($manifest) || ! is_array($manifest['commands'] ?? null) || ! is_string($manifest['commands']['doctor'] ?? null)) {
+        throw new RuntimeException('Expected a manifest doctor command.');
+    }
+
+    $command = $manifest['commands']['doctor'];
+    expect($command)->toBe('capell:frontend-optimizer:status');
+    DB::enableQueryLog();
+    DB::flushQueryLog();
+
+    try {
+        $exit = Artisan::call($command, ['--json' => true]);
+        $report = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+        if (! is_array($report) || ! is_string($report['status'] ?? null) || ! is_int($report['requeued'] ?? null)) {
+            throw new RuntimeException('Expected a structured status report with a requeue count.');
+        }
+
+        $queries = DB::getQueryLog();
+
+        expect($exit)->toBe(1)
+            ->and($report['status'])->toBe('unverified')
+            ->and($report['requeued'])->toBe(0);
+        foreach ($queries as $query) {
+            expect($query['query'])->not->toMatch('/^\s*(insert|update|delete|replace|create|alter|drop)\b/i');
+        }
+
+        Bus::assertNothingDispatched();
+    } finally {
+        DB::disableQueryLog();
+        DB::flushQueryLog();
+    }
+});
+
 it('accepts a validated truncated artifact as delivered without requeueing it', function (): void {
     Bus::fake();
     $path = 'capell/frontend-optimizer/critical-css/truncated.css';
@@ -172,7 +226,7 @@ it('accepts a validated truncated artifact as delivered without requeueing it', 
         attempts: 1,
     );
 
-    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--json' => true])
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--probe-storage' => true, '--json' => true])
         ->expectsOutputToContain('"state": "truncated"')
         ->expectsOutputToContain('"requeued": 0')
         ->assertSuccessful();
@@ -314,6 +368,7 @@ function configureFrontendOptimizerStatusRuntime(): string
 
     config()->set('capell-frontend-optimizer.playwright.node_binary', $nodePath);
     config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+
     app()->forgetInstance(CriticalCssGeneratorRuntime::class);
     app()->forgetInstance(CriticalCssSettings::class);
 
@@ -326,12 +381,12 @@ function configureFrontendOptimizerStatusRuntime(): string
     return $fingerprint;
 }
 
-it('returns success when every enrolled public url has a valid bounded artifact', function (): void {
+it('returns success when every enrolled public url has a valid bounded artifact and storage is probed', function (): void {
     $path = 'capell/frontend-optimizer/critical-css/ready.css';
     putFrontendOptimizerStatusCss($path, str_repeat('.ready{display:block}', 16));
     createFrontendOptimizerStatusArtifact('https://example.test/ready', OptimizationStatus::Generated->value, $path, attempts: 1);
 
-    $this->artisan('capell:frontend-optimizer:status', ['--json' => true])
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
         ->expectsOutputToContain('"status": "passed"')
         ->assertSuccessful();
 });

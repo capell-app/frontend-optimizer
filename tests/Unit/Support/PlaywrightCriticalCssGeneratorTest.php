@@ -261,6 +261,8 @@ it('rejects whitespace-only generated CSS', function (): void {
     JS_WRAP);
     config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+    config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
+    config()->set('app.asset_url', 'http://127.0.0.1:4173/assets');
     SiteDomain::factory()->create(['domain' => 'example.com', 'scheme' => 'https']);
     $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
         scope: OptimizationScope::Layout,

@@ -46,24 +46,142 @@ Screenshot contract: `docs/screenshots.json`.
 
 ## Technical Shape
 
-- Service providers: `Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider`.
-- Config files: `packages/frontend-optimizer/config/capell-frontend-optimizer.php`.
-- Migrations: `packages/frontend-optimizer/database/migrations/2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `packages/frontend-optimizer/database/migrations/2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`, `packages/frontend-optimizer/database/migrations/2026_07_13_000001_create_frontend_critical_css_artifacts_table.php`, `packages/frontend-optimizer/database/migrations/2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts.php`, `packages/frontend-optimizer/database/migrations/2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts.php`.
-- Settings migrations: `packages/frontend-optimizer/database/settings/2026_05_24_000001_add_frontend_optimizer_settings.php`, `packages/frontend-optimizer/database/settings/2026_07_13_000001_use_site_critical_css_scope.php`, `packages/frontend-optimizer/database/settings/2026_07_14_000001_use_page_url_generated_critical_css.php`, `packages/frontend-optimizer/database/settings/2026_07_14_000002_add_tablet_critical_css_viewport.php`.
-- Settings classes: `FrontendOptimizerSettings`.
-- Models: `FrontendCriticalCssArtifact`, `FrontendOptimizationRun`, `FrontendRenderProfile`.
-- Filament classes: `FrontendOptimizerPageTypeConfigurator`, `FrontendOptimizerLayoutSchemaExtender`, `FrontendOptimizerPageSchemaExtender`, `FrontendOptimizerSiteSchemaExtender`, `FrontendOptimizerSettingsSchema`, `CriticalCssScopeFields`.
-- Extension contracts: `CriticalCssGenerator`, `OptimizingFrontendResourcePlanRenderer`, `RouteRenderShapeProvider`.
-- Listeners: `CaptureCriticalCssPageTypeOptOut`.
-- Actions: `AuditCssDebtAction`, `BuildFrontendBundleReportAction`, `BuildOptimizedImageMarkupAction`, `ClaimCriticalCssGenerationAction`, `GenerateCriticalCssAction`, `GenerateCriticalCssArtifactsAction`, `InvalidateGeneratedCriticalCssCacheAction`, `PersistCriticalCssArtifactAction`, `PersistRenderProfileAction`, `PrepareRenderProfileAction`, `PruneRenderProfilesAction`, `PruneStaleRouteRenderProfilesAction`, `and 12 more`.
-- Data objects: `CriticalCssArtifactData`, `CriticalCssArtifactStateData`, `CriticalCssCoverageData`, `CriticalCssUrlStatusData`, `FrontendAssetDefinitionData`, `FrontendResourceHintData`, `GenerateCriticalCssArtifactsResultData`, `PruneRenderProfilesResultData`, `RenderProfileData`, `RouteRenderShapeData`.
-- Jobs: `GenerateCriticalCssJob`.
-- Command signatures: `capell:frontend-optimizer:generate-critical-css`, `capell:frontend-optimizer:prune-profiles`, `capell:frontend-optimizer:status`.
-- Scheduled commands: `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair (everyFiveMinutes; manifest declared)`.
-- Console command classes: `GenerateCriticalCssArtifactsCommand`, `PruneRenderProfilesCommand`, `StatusCriticalCssArtifactsCommand`.
-- Manifest contributions: `configurator: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConfiguratorContribution`, `console-command: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConsoleCommandsContribution`, `health-check: Capell\FrontendOptimizer\Manifest\FrontendOptimizerHealthContribution`, `migration: Capell\FrontendOptimizer\Manifest\FrontendOptimizerMigrationsContribution`, `model: Capell\FrontendOptimizer\Manifest\FrontendOptimizerModelsContribution`, `scheduled-job: Capell\FrontendOptimizer\Manifest\FrontendOptimizerRecoveryScheduleContribution`, `scheduled-job: Capell\FrontendOptimizer\Manifest\FrontendOptimizerRetentionScheduleContribution`, `schema-extender: Capell\FrontendOptimizer\Manifest\FrontendOptimizerSchemaExtendersContribution`, `setting: Capell\FrontendOptimizer\Manifest\FrontendOptimizerSettingsContribution`.
-- Health checks: `Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck`.
-- Cache tags: `frontend-optimizer`.
+### Service providers
+
+- `Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider`
+
+### Config files
+
+- `packages/frontend-optimizer/config/capell-frontend-optimizer.php`
+
+### Migrations
+
+- `packages/frontend-optimizer/database/migrations/2026_05_10_190851_01_create_frontend_optimizer_tables.php`
+- `packages/frontend-optimizer/database/migrations/2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`
+- `packages/frontend-optimizer/database/migrations/2026_07_13_000001_create_frontend_critical_css_artifacts_table.php`
+- `packages/frontend-optimizer/database/migrations/2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts.php`
+- `packages/frontend-optimizer/database/migrations/2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts.php`
+
+### Settings migrations
+
+- `packages/frontend-optimizer/database/settings/2026_05_24_000001_add_frontend_optimizer_settings.php`
+- `packages/frontend-optimizer/database/settings/2026_07_13_000001_use_site_critical_css_scope.php`
+- `packages/frontend-optimizer/database/settings/2026_07_14_000001_use_page_url_generated_critical_css.php`
+- `packages/frontend-optimizer/database/settings/2026_07_14_000002_add_tablet_critical_css_viewport.php`
+
+### Settings classes
+
+- `FrontendOptimizerSettings`
+
+### Models
+
+- `FrontendCriticalCssArtifact`
+- `FrontendOptimizationRun`
+- `FrontendRenderProfile`
+
+### Filament classes
+
+- `FrontendOptimizerPageTypeConfigurator`
+- `FrontendOptimizerLayoutSchemaExtender`
+- `FrontendOptimizerPageSchemaExtender`
+- `FrontendOptimizerSiteSchemaExtender`
+- `FrontendOptimizerSettingsSchema`
+- `CriticalCssScopeFields`
+
+### Extension contracts
+
+- `CriticalCssGenerator`
+- `OptimizingFrontendResourcePlanRenderer`
+- `RouteRenderShapeProvider`
+
+### Listeners
+
+- `CaptureCriticalCssPageTypeOptOut`
+
+### Actions
+
+- `AuditCssDebtAction`
+- `BuildFrontendBundleReportAction`
+- `BuildOptimizedImageMarkupAction`
+- `ClaimCriticalCssGenerationAction`
+- `ForgetSupersededCriticalCssFailedJobsAction`
+- `GenerateCriticalCssAction`
+- `GenerateCriticalCssArtifactsAction`
+- `InvalidateGeneratedCriticalCssCacheAction`
+- `PersistCriticalCssArtifactAction`
+- `PersistRenderProfileAction`
+- `PrepareRenderProfileAction`
+- `PruneRenderProfilesAction`
+- `PruneStaleRouteRenderProfilesAction`
+- `RecordCriticalCssGenerationFailureAction`
+- `RenderProfileAssetsAction`
+- `RenderRouteOptimizedAssetsAction`
+- `RequeueCriticalCssArtifactsAction`
+- `ResolveCriticalCssArtifactAction`
+- `ResolveCriticalCssArtifactStateAction`
+- `ResolveCriticalCssCoverageAction`
+- `ResolveCriticalCssUrlStatusesAction`
+- `ResolveFailedCriticalCssGenerationJobsAction`
+- `ResolveOptimizationScopeAction`
+- `ResolveRenderProfileAction`
+- `StoreRenderProfileManifestAction`
+- `WarnBlockingCriticalCssFallbackAction`
+
+### Data objects
+
+- `CriticalCssArtifactData`
+- `CriticalCssArtifactStateData`
+- `CriticalCssCoverageData`
+- `CriticalCssUrlStatusData`
+- `FailedCriticalCssGenerationJobData`
+- `FrontendAssetDefinitionData`
+- `FrontendResourceHintData`
+- `GenerateCriticalCssArtifactsResultData`
+- `PruneRenderProfilesResultData`
+- `RenderProfileData`
+- `RouteRenderShapeData`
+
+### Jobs
+
+- `GenerateCriticalCssJob`
+
+### Command signatures
+
+- `capell:frontend-optimizer:generate-critical-css`
+- `capell:frontend-optimizer:prune-profiles`
+- `capell:frontend-optimizer:status`
+
+### Scheduled commands
+
+- `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`
+- `capell:frontend-optimizer:status --repair (everyFiveMinutes; manifest declared)`
+
+### Console command classes
+
+- `GenerateCriticalCssArtifactsCommand`
+- `PruneRenderProfilesCommand`
+- `StatusCriticalCssArtifactsCommand`
+
+### Manifest contributions
+
+- `configurator: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConfiguratorContribution`
+- `console-command: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConsoleCommandsContribution`
+- `health-check: Capell\FrontendOptimizer\Manifest\FrontendOptimizerHealthContribution`
+- `migration: Capell\FrontendOptimizer\Manifest\FrontendOptimizerMigrationsContribution`
+- `model: Capell\FrontendOptimizer\Manifest\FrontendOptimizerModelsContribution`
+- `scheduled-job: Capell\FrontendOptimizer\Manifest\FrontendOptimizerRecoveryScheduleContribution`
+- `scheduled-job: Capell\FrontendOptimizer\Manifest\FrontendOptimizerRetentionScheduleContribution`
+- `schema-extender: Capell\FrontendOptimizer\Manifest\FrontendOptimizerSchemaExtendersContribution`
+- `setting: Capell\FrontendOptimizer\Manifest\FrontendOptimizerSettingsContribution`
+
+### Health checks
+
+- `Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck`
+
+### Cache tags
+
+- `frontend-optimizer`
+
 
 ## Data Model
 
@@ -78,7 +196,7 @@ Screenshot contract: `docs/screenshots.json`.
 - Required packages: `capell-app/admin`, `capell-app/core`, `capell-app/frontend`.
 - Admin navigation: no admin page or resource contribution is declared.
 - Admin/editor extensions: `configurator: FrontendOptimizerConfiguratorContribution`, `schema-extender: FrontendOptimizerSchemaExtendersContribution`.
-- Permissions: none declared in `capell.json`.
+- Permissions: no package permission declarations or Shield gates detected; host access rules still apply.
 - Public routes: none declared.
 - Database changes: package migrations are declared.
 - Config: `config/capell-frontend-optimizer.php`.
@@ -100,6 +218,7 @@ Screenshot contract: `docs/screenshots.json`.
 
 | Symptom | Likely cause | Check | Fix |
 | --- | --- | --- | --- |
+| Package health check reports a problem | Package configuration or runtime dependencies are not ready | Run `php artisan capell:frontend-optimizer:status` | Follow the reported checks, then rerun the doctor command |
 | Package surface is missing after install | Provider or manifest is not loaded | Confirm `capell.json`, package `composer.json`, and provider registration | Reinstall the package, refresh Composer autoload, and clear host caches |
 | Admin screen or command fails on missing table | Package migrations have not run | Check the tables listed in `Data Model` | Run host migrations and rerun the focused package test |
 | Background work does not run | Queue worker or declared schedule is not active | Check the jobs and scheduled commands listed in `Technical Shape` | Start the queue worker or host scheduler, then run the focused command or package test |
@@ -108,8 +227,7 @@ Screenshot contract: `docs/screenshots.json`.
 ## Quick Start
 
 1. Install the package: `composer require capell-app/frontend-optimizer`.
-2. Run the required setup: `php artisan migrate`.
-3. Open the package admin surface at `/pages/{first-record}/edit` and confirm Frontend Optimizer is available.
+2. Open the package admin surface at `/pages/{first-record}/edit` and confirm Frontend Optimizer is available.
 
 ## Next Steps
 

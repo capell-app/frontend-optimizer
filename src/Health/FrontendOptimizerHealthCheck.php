@@ -6,6 +6,7 @@ namespace Capell\FrontendOptimizer\Health;
 
 use Capell\Core\Contracts\Extensions\ChecksExtensionHealth;
 use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
+use Capell\Core\Enums\Diagnostics\DoctorCheckSeverity;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssUrlStatusesAction;
 use Capell\FrontendOptimizer\Contracts\OptimizingFrontendResourcePlanRenderer;
@@ -29,16 +30,18 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
     }
 
     /**
+     * Existing extension health checks probe storage; CLI callers must opt in.
+     *
      * @return Collection<int, DoctorCheckResultData>
      */
-    public static function runDiagnostics(): Collection
+    public static function runDiagnostics(bool $probeStorage = true): Collection
     {
         $check = new self;
 
         $diagnostics = collect([
             $check->rendererBindingCheck(),
-            $check->manifestStorageWritableCheck(),
-            $check->criticalCssStorageWritableCheck(),
+            $probeStorage ? $check->manifestStorageWritableCheck() : $check->unprobedStorageCheck('manifest_storage'),
+            $probeStorage ? $check->criticalCssStorageWritableCheck() : $check->unprobedStorageCheck('critical_css_storage'),
             $check->generatorReadinessCheck(),
             $check->generationQueueDriverCheck(),
             $check->artifactStorageTableCheck(),
@@ -268,7 +271,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
         $concrete = $binding['concrete'] ?? null;
 
         if ($concrete instanceof Closure) {
-            $concrete = (new ReflectionFunction($concrete))->getStaticVariables()['concrete'] ?? null;
+            $concrete = new ReflectionFunction($concrete)->getStaticVariables()['concrete'] ?? null;
         }
 
         return is_string($concrete) && is_a($concrete, OptimizingFrontendResourcePlanRenderer::class, true);
@@ -368,6 +371,19 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
     public function generationRunsOnSyncQueue(): bool
     {
         return resolve(CriticalCssSettings::class)->generationRunsOnSyncQueue();
+    }
+
+    /** @param  'manifest_storage'|'critical_css_storage'  $kind */
+    private function unprobedStorageCheck(string $kind): DoctorCheckResultData
+    {
+        return new DoctorCheckResultData(
+            label: (string) __('capell-frontend-optimizer::health.' . $kind . '.label'),
+            passed: false,
+            message: (string) __('capell-frontend-optimizer::health.storage_unverified'),
+            remediation: (string) __('capell-frontend-optimizer::health.storage_probe'),
+            severity: DoctorCheckSeverity::Warning,
+            evidence: ['state' => 'unverified'],
+        );
     }
 
     private function storageDisk(): Filesystem

@@ -14,13 +14,15 @@ final class StatusCriticalCssArtifactsCommand extends Command
 {
     protected $signature = 'capell:frontend-optimizer:status
         {--json : Output a machine-readable health report}
+        {--probe-storage : Write and remove temporary files to verify storage writability}
         {--repair : Re-enqueue due missing, stale, or oversize artifacts before reporting}';
 
     protected $description = 'Report per-URL critical CSS health and optionally re-enqueue recoverable artifacts.';
 
     public function handle(): int
     {
-        $checks = FrontendOptimizerHealthCheck::runDiagnostics();
+        $probeStorage = (bool) $this->option('probe-storage');
+        $checks = FrontendOptimizerHealthCheck::runDiagnostics(probeStorage: $probeStorage);
         $artifactStorageReady = $checks
             ->first(static fn (DoctorCheckResultData $check): bool => $check->id === 'frontend-optimizer.artifact-storage')
             ?->passed === true;
@@ -29,10 +31,13 @@ final class StatusCriticalCssArtifactsCommand extends Command
             : 0;
 
         if ($requeued > 0) {
-            $checks = FrontendOptimizerHealthCheck::runDiagnostics();
+            $checks = FrontendOptimizerHealthCheck::runDiagnostics(probeStorage: $probeStorage);
         }
+
+        $failed = $checks->contains(static fn (DoctorCheckResultData $check): bool => ! $check->passed && ($check->evidence['state'] ?? null) !== 'unverified');
+        $unverified = $checks->contains(static fn (DoctorCheckResultData $check): bool => ($check->evidence['state'] ?? null) === 'unverified');
         $report = new DoctorReportData(
-            status: $checks->every(static fn (DoctorCheckResultData $check): bool => $check->passed) ? 'passed' : 'failed',
+            status: $failed ? 'failed' : ($unverified ? 'unverified' : 'passed'),
             checks: $checks->values(),
         );
 
@@ -63,9 +68,11 @@ final class StatusCriticalCssArtifactsCommand extends Command
             ],
             $checks->map(static fn (DoctorCheckResultData $check): array => [
                 $check->label,
-                (string) __($check->passed
+                (string) __(($check->evidence['state'] ?? null) === 'unverified'
+                    ? 'capell-frontend-optimizer::health.state_unverified'
+                    : ($check->passed
                     ? 'capell-frontend-optimizer::commands.status.state_ok'
-                    : 'capell-frontend-optimizer::commands.status.state_failed'),
+                    : 'capell-frontend-optimizer::commands.status.state_failed')),
                 $check->message,
             ])->all(),
         );

@@ -57,6 +57,7 @@ function installFrontendOptimizerTestBrowser(): void
         ['PLAYWRIGHT_BROWSERS_PATH' => $browsersPath],
     );
     $process->mustRun();
+
     $executable = trim($process->getOutput());
     File::ensureDirectoryExists(dirname($executable));
     File::put($executable, '#!/bin/sh');
@@ -65,6 +66,19 @@ function installFrontendOptimizerTestBrowser(): void
 
 it('reports a compatible capell api version', function (): void {
     expect(FrontendOptimizerHealthCheck::compatibleCapellApiVersion())->toBe('^1.0');
+});
+
+it('writes and removes probe files only when storage probing is requested', function (): void {
+    $realDisk = Storage::disk('local');
+    $disk = Mockery::mock($realDisk);
+    $disk->shouldReceive('put')->twice()->andReturnUsing(fn (string $path, string $contents): bool => $realDisk->put($path, $contents) === true);
+    $disk->shouldReceive('delete')->twice()->andReturnUsing(fn (string $path): bool => $realDisk->delete($path));
+    Storage::shouldReceive('disk')->with('local')->andReturn($disk);
+
+    $results = FrontendOptimizerHealthCheck::runDiagnostics(probeStorage: true);
+
+    expect($realDisk->allFiles())->toBe([])
+        ->and($results->contains(static fn (DoctorCheckResultData $result): bool => ($result->evidence['state'] ?? null) === 'unverified'))->toBeFalse();
 });
 
 it('runs real diagnostics returning check results', function (): void {
@@ -103,9 +117,9 @@ it('fails the renderer binding check when the default renderer is bound', functi
 
 it('accepts a decorator that retains the optimizer renderer contract', function (): void {
     $fallback = resolve(DefaultFrontendResourcePlanRenderer::class);
-    app()->instance(FrontendResourcePlanRenderer::class, new class($fallback) implements FrontendResourcePlanRenderer, OptimizingFrontendResourcePlanRenderer
+    app()->instance(FrontendResourcePlanRenderer::class, new readonly class($fallback) implements FrontendResourcePlanRenderer, OptimizingFrontendResourcePlanRenderer
     {
-        public function __construct(private readonly DefaultFrontendResourcePlanRenderer $renderer) {}
+        public function __construct(private DefaultFrontendResourcePlanRenderer $renderer) {}
 
         public function render(
             FrontendResourcePlanData $plan,
