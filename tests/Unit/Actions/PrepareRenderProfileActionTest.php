@@ -41,6 +41,7 @@ it('prepares a render profile and dispatches critical css generation when missin
     Storage::fake('local');
     Bus::fake();
     config()->set('queue.default', 'database');
+    config()->set('capell-frontend-optimizer.release.identity', 'test-release');
 
     $profile = PrepareRenderProfileAction::run(
         scope: OptimizationScope::Layout,
@@ -57,6 +58,9 @@ it('prepares a render profile and dispatches critical css generation when missin
     Bus::assertDispatched(
         GenerateCriticalCssJob::class,
         fn (GenerateCriticalCssJob $job): bool => $job->renderProfileId === $profile->id
+            && $job->releaseIdentity === 'test-release'
+            && $job->renderProfileHash === $profile->hash
+            && $job->criticalCssArtifactHash === $profile->criticalCssArtifact?->hash
             && ! str_contains(serialize($job), 'https://example.test/landing'),
     );
     expect($profile->status)->toBe(OptimizationStatus::Queued->value);

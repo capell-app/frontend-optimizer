@@ -8,6 +8,7 @@ use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CriticalCssReleaseFence;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Lorisleiva\Actions\Concerns\AsFake;
@@ -52,7 +53,13 @@ final class RequeueCriticalCssArtifactsAction
                 }
 
                 try {
-                    dispatch(new GenerateCriticalCssJob($artifact->id, $profile->id));
+                    dispatch(new GenerateCriticalCssJob(
+                        criticalCssArtifactId: $artifact->id,
+                        renderProfileId: $profile->id,
+                        releaseIdentity: resolve(CriticalCssReleaseFence::class)->workerReleaseIdentity(),
+                        renderProfileHash: $profile->hash,
+                        criticalCssArtifactHash: $artifact->hash,
+                    ));
                     $queued++;
                 } catch (Throwable $throwable) {
                     RecordCriticalCssGenerationFailureAction::run($artifact);

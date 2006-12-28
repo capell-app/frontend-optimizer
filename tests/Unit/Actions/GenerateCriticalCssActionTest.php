@@ -236,7 +236,7 @@ it('does not rerun a critical css job for a profile that already has generated c
     $profileKey = $profile->getKey();
     throw_unless(is_numeric($artifactKey) && is_numeric($profileKey), RuntimeException::class, 'Expected numeric critical CSS keys.');
 
-    (new GenerateCriticalCssJob((int) $artifactKey, (int) $profileKey))
+    new GenerateCriticalCssJob((int) $artifactKey, (int) $profileKey)
         ->handle(new GenerateCriticalCssAction($generator));
 
     expect($profile->runs()->count())->toBe(0);
@@ -285,7 +285,7 @@ it('regenerates stale and oversize artifacts instead of accepting their existing
         }
     };
 
-    (new GenerateCriticalCssJob($artifact->id, $profile->id))
+    new GenerateCriticalCssJob($artifact->id, $profile->id)
         ->handle(new GenerateCriticalCssAction($generator));
 
     expect($generator->calls)->toBe(1);
@@ -328,7 +328,7 @@ it('does not regenerate an artifact completed while another generator waited for
 });
 
 it('serializes critical css jobs by artifact', function (): void {
-    $middleware = (new GenerateCriticalCssJob(42, 84))->middleware();
+    $middleware = new GenerateCriticalCssJob(42, 84)->middleware();
 
     expect($middleware)->toHaveCount(1)
         ->and($middleware[0])->toBeInstanceOf(WithoutOverlapping::class);
@@ -458,6 +458,7 @@ function putActionCriticalCssFixture(string $path, ?string $css = null): void
         'output_sha256' => hash('sha256', $css),
     ], JSON_THROW_ON_ERROR));
 }
+
 it('routes critical CSS generation through the configured bulk worker contract', function (): void {
     config(['capell-frontend-optimizer.queue' => 'bulk']);
 
@@ -466,5 +467,5 @@ it('routes critical CSS generation through the configured bulk worker contract',
     expect($job->queue)->toBe('bulk')
         ->and($job->tries)->toBe(3)
         ->and($job->backoff)->toBe([30, 120])
-        ->and($job->retryUntil() > now())->toBeTrue();
+        ->and(new ReflectionClass($job)->hasMethod('retryUntil'))->toBeFalse();
 });

@@ -31,7 +31,7 @@ it('generates missing critical css artifacts synchronously and verifies the outp
     app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
 
     $action = new GenerateCriticalCssArtifactsAction(
-        app(CriticalCssFailureRedactor::class),
+        resolve(CriticalCssFailureRedactor::class),
     );
 
     $result = $action->handle(collect([$artifact]));
@@ -70,7 +70,7 @@ it('fails verification for missing and oversized generated files without regener
     app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
 
     $action = new GenerateCriticalCssArtifactsAction(
-        app(CriticalCssFailureRedactor::class),
+        resolve(CriticalCssFailureRedactor::class),
     );
 
     $result = $action->handle(collect([$missingArtifact, $oversizedArtifact]), verifyOnly: true);
@@ -82,6 +82,41 @@ it('fails verification for missing and oversized generated files without regener
         ->and($result->failures[0])->toContain('missing-file')
         ->and($result->failures[1])->toContain('oversize')
         ->and($result->failures[1])->toContain('/20 emitted bytes');
+});
+
+it('can force a fresh generation for a release canary even when an artifact is deliverable', function (): void {
+    Storage::fake('local');
+    bindCriticalCssGenerationSettings(100_000);
+
+    [$artifact, $profile] = criticalCssGenerationFixture(
+        'fresh-canary',
+        OptimizationStatus::Generated,
+        'capell/frontend-optimizer/critical-css/fresh-canary.css',
+    );
+    putGeneratedCriticalCssFixture((string) $artifact->critical_css_path);
+    $generator = new class implements CriticalCssGenerator
+    {
+        public int $calls = 0;
+
+        public function generate(FrontendCriticalCssArtifact $artifact): string
+        {
+            $this->calls++;
+            $path = (string) $artifact->critical_css_path;
+            putGeneratedCriticalCssFixture($path);
+
+            return $path;
+        }
+    };
+    app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
+
+    $result = new GenerateCriticalCssArtifactsAction(
+        resolve(CriticalCssFailureRedactor::class),
+    )->handle(collect([$artifact]), force: true);
+
+    expect($generator->calls)->toBe(1)
+        ->and($result->generatedArtifacts)->toBe(1)
+        ->and($result->verifiedArtifacts)->toBe(1)
+        ->and($profile->refresh()->status)->toBe(OptimizationStatus::Generated->value);
 });
 
 /**
@@ -135,7 +170,6 @@ function bindCriticalCssGenerationSettings(int $maxInlineCssBytes): void
 {
     $reflection = new ReflectionClass(FrontendOptimizerSettings::class);
     $settings = $reflection->newInstanceWithoutConstructor();
-    assert($settings instanceof FrontendOptimizerSettings);
     $settings->enable_critical_css = true;
     $settings->automatic_generation = true;
     $settings->profile_scope = OptimizationScope::Layout->value;

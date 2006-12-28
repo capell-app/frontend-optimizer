@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Jobs;
 
 use Capell\FrontendOptimizer\Actions\GenerateCriticalCssAction;
+use Capell\FrontendOptimizer\Actions\ReclassifySupersededCriticalCssGenerationAction;
 use Capell\FrontendOptimizer\Actions\RecordCriticalCssGenerationFailureAction;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactStateAction;
 use Capell\FrontendOptimizer\Exceptions\UnreachableCriticalCssTargetException;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CriticalCssFailureRedactor;
-use Carbon\CarbonImmutable;
-use DateTimeInterface;
+use Capell\FrontendOptimizer\Support\CriticalCssReleaseFence;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -37,26 +37,50 @@ class GenerateCriticalCssJob implements ShouldQueue
     /** @var list<int> */
     public array $backoff = [30, 120];
 
-    public readonly CarbonImmutable $retryDeadline;
-
     public function __construct(
         public int $criticalCssArtifactId,
         public int $renderProfileId,
+        /** @var string|null Release identity captured when this job was queued. */
+        public ?string $releaseIdentity = null,
+        /** @var string|null Render-profile hash captured when this job was queued. */
+        public ?string $renderProfileHash = null,
+        /** @var string|null CSS asset-plan hash captured when this job was queued. */
+        public ?string $criticalCssArtifactHash = null,
     ) {
         $queue = config('capell-frontend-optimizer.queue', 'default');
         $this->onQueue(is_string($queue) && $queue !== '' ? $queue : 'default');
-        $this->retryDeadline = CarbonImmutable::now()->addMinutes(30);
     }
 
-    public function retryUntil(): DateTimeInterface
+    public function handle(GenerateCriticalCssAction $action, ?CriticalCssReleaseFence $releaseFence = null): void
     {
-        return $this->retryDeadline;
-    }
+        $releaseFence ??= resolve(CriticalCssReleaseFence::class);
+        $profile = FrontendRenderProfile::query()->find($this->renderProfileId);
+        $artifact = FrontendCriticalCssArtifact::query()->find($this->criticalCssArtifactId);
 
-    public function handle(GenerateCriticalCssAction $action): void
-    {
-        $profile = FrontendRenderProfile::query()->findOrFail($this->renderProfileId);
-        $artifact = FrontendCriticalCssArtifact::query()->findOrFail($this->criticalCssArtifactId);
+        if (! $profile instanceof FrontendRenderProfile || ! $artifact instanceof FrontendCriticalCssArtifact) {
+            Log::notice('Skipped critical CSS generation for a missing queued generation plan.', [
+                'critical_css_artifact_id' => $this->criticalCssArtifactId,
+                'render_profile_id' => $this->renderProfileId,
+            ]);
+
+            return;
+        }
+
+        $fenceReason = $releaseFence->incompatibility($this, $artifact, $profile);
+
+        if ($fenceReason !== null) {
+            ReclassifySupersededCriticalCssGenerationAction::run($artifact, $profile);
+            Log::notice('Reclassified superseded critical CSS generation.', [
+                'critical_css_artifact_id' => $this->criticalCssArtifactId,
+                'render_profile_id' => $this->renderProfileId,
+                'queued_release_identity' => $this->releaseIdentity,
+                'live_release_identity' => $releaseFence->liveReleaseIdentity(),
+                'worker_release_identity' => $releaseFence->workerReleaseIdentity(),
+                'reason' => $fenceReason,
+            ]);
+
+            return;
+        }
 
         if (ResolveCriticalCssArtifactStateAction::run(
             $artifact->critical_css_path,
@@ -79,16 +103,14 @@ class GenerateCriticalCssJob implements ShouldQueue
                 'reason' => $exception->getMessage(),
             ]);
         } catch (Throwable $throwable) {
-            // Because this job declares retryUntil(), the worker can defer the
-            // final failure until a later pickup and replace the real exception
-            // with a retry-ceiling wrapper. Fail here on the last attempt we are
-            // willing to make so failed_jobs.exception retains the actual error.
+            // Fail here on the last attempt we are willing to make so
+            // failed_jobs.exception retains the actual error.
             if ($this->job !== null && $this->retriesAreExhausted()) {
                 Log::error('Critical CSS generation failed on its final attempt.', [
                     'critical_css_artifact_id' => $this->criticalCssArtifactId,
                     'render_profile_id' => $this->renderProfileId,
                     'attempts' => $this->job->attempts(),
-                    'reason' => app(CriticalCssFailureRedactor::class)->redact($throwable->getMessage()),
+                    'reason' => resolve(CriticalCssFailureRedactor::class)->redact($throwable->getMessage()),
                 ]);
 
                 $this->fail($throwable);
@@ -106,7 +128,7 @@ class GenerateCriticalCssJob implements ShouldQueue
     public function middleware(): array
     {
         return [
-            (new WithoutOverlapping('capell-frontend-optimizer:critical-css:' . $this->criticalCssArtifactId))
+            new WithoutOverlapping('capell-frontend-optimizer:critical-css:' . $this->criticalCssArtifactId)
                 ->expireAfter(900),
         ];
     }
@@ -116,41 +138,16 @@ class GenerateCriticalCssJob implements ShouldQueue
         Log::error('Critical CSS generation job exhausted its queue retry window.', [
             'critical_css_artifact_id' => $this->criticalCssArtifactId,
             'render_profile_id' => $this->renderProfileId,
-            'exception_class' => $throwable === null ? null : $throwable::class,
-            'exception_message' => $throwable === null
-                ? null
-                : app(CriticalCssFailureRedactor::class)->redact($throwable->getMessage()),
+            'exception_class' => $throwable instanceof Throwable ? $throwable::class : null,
+            'exception_message' => $throwable instanceof Throwable
+                ? resolve(CriticalCssFailureRedactor::class)->redact($throwable->getMessage())
+                : null,
         ]);
     }
 
-    /**
-     * Whether the attempt that just failed was the last one worth making.
-     *
-     * True when $tries is spent, or when the next backoff would land after the
-     * retry deadline (at which point the worker would fail the job with a
-     * retry-ceiling wrapper rather than the real error).
-     */
+    /** Whether the attempt that just failed was the last one worth making. */
     private function retriesAreExhausted(): bool
     {
-        $attempts = $this->job?->attempts() ?? 0;
-
-        if ($attempts >= $this->tries) {
-            return true;
-        }
-
-        return CarbonImmutable::now()
-            ->addSeconds($this->backoffSecondsAfterAttempt($attempts))
-            ->greaterThanOrEqualTo($this->retryDeadline);
-    }
-
-    private function backoffSecondsAfterAttempt(int $attempts): int
-    {
-        if ($this->backoff === []) {
-            return 0;
-        }
-
-        $index = max(0, min($attempts - 1, count($this->backoff) - 1));
-
-        return $this->backoff[$index];
+        return ($this->job?->attempts() ?? 0) >= $this->tries;
     }
 }

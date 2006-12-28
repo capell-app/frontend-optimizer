@@ -13,7 +13,7 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Throwable;
 
-/** @method static GenerateCriticalCssArtifactsResultData run(Collection<int, FrontendCriticalCssArtifact> $artifacts, bool $verifyOnly = false) */
+/** @method static GenerateCriticalCssArtifactsResultData run(Collection<int, FrontendCriticalCssArtifact> $artifacts, bool $verifyOnly = false, bool $force = false) */
 final class GenerateCriticalCssArtifactsAction
 {
     use AsFake;
@@ -26,7 +26,7 @@ final class GenerateCriticalCssArtifactsAction
     /**
      * @param  Collection<int, FrontendCriticalCssArtifact>  $artifacts
      */
-    public function handle(Collection $artifacts, bool $verifyOnly = false): GenerateCriticalCssArtifactsResultData
+    public function handle(Collection $artifacts, bool $verifyOnly = false, bool $force = false): GenerateCriticalCssArtifactsResultData
     {
         $generated = 0;
         $verified = 0;
@@ -36,7 +36,7 @@ final class GenerateCriticalCssArtifactsAction
         foreach ($artifacts as $artifact) {
             $validationFailure = $this->validationFailure($artifact);
 
-            if ($validationFailure === null) {
+            if ($validationFailure === null && ! $force) {
                 $verified++;
                 $skipped += $verifyOnly ? 0 : 1;
 
@@ -44,7 +44,7 @@ final class GenerateCriticalCssArtifactsAction
             }
 
             if ($verifyOnly) {
-                $failures[] = $validationFailure;
+                $failures[] = $validationFailure ?? $this->failure($artifact, 'fresh generation is required for verification');
 
                 continue;
             }
@@ -58,7 +58,7 @@ final class GenerateCriticalCssArtifactsAction
             }
 
             try {
-                GenerateCriticalCssAction::run($artifact, $profile);
+                GenerateCriticalCssAction::run($artifact, $profile, force: $force);
                 $generated++;
                 $artifact->refresh();
 

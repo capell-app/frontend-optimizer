@@ -9,6 +9,7 @@ use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CriticalCssReleaseFence;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
@@ -80,7 +81,13 @@ class PrepareRenderProfileAction
             ])->save();
 
             try {
-                dispatch(new GenerateCriticalCssJob($artifact->id, $profile->id));
+                dispatch(new GenerateCriticalCssJob(
+                    criticalCssArtifactId: $artifact->id,
+                    renderProfileId: $profile->id,
+                    releaseIdentity: resolve(CriticalCssReleaseFence::class)->workerReleaseIdentity(),
+                    renderProfileHash: $profile->hash,
+                    criticalCssArtifactHash: $artifact->hash,
+                ));
             } catch (Throwable $throwable) {
                 RecordCriticalCssGenerationFailureAction::run($artifact);
 

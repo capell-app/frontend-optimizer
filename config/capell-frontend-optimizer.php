@@ -18,6 +18,17 @@ return [
 
     'queue' => Env::get('CAPELL_FRONTEND_OPTIMIZER_QUEUE', 'default'),
 
+    'release' => [
+        // Deployments use the immutable release artifact as the runtime
+        // identity. The live path may be supplied explicitly when the
+        // application does not use the conventional releases/current layout.
+        'manifest_path' => Env::get('CAPELL_FRONTEND_OPTIMIZER_RELEASE_MANIFEST_PATH', '.capell-release-artifact.json'),
+        'live_manifest_path' => Env::get('CAPELL_FRONTEND_OPTIMIZER_LIVE_RELEASE_MANIFEST_PATH'),
+        'identity' => Env::get('CAPELL_FRONTEND_OPTIMIZER_RELEASE_IDENTITY'),
+        'live_identity' => Env::get('CAPELL_FRONTEND_OPTIMIZER_LIVE_RELEASE_IDENTITY'),
+        'worker_identity' => Env::get('CAPELL_FRONTEND_OPTIMIZER_WORKER_RELEASE_IDENTITY'),
+    ],
+
     'generation_retry' => [
         'max_attempts' => 8,
         'delays_seconds' => [60, 300, 900, 3600, 21600, 86400],

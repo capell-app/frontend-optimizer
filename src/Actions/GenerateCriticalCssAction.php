@@ -24,7 +24,7 @@ class GenerateCriticalCssAction
         private readonly CriticalCssGenerator $generator,
     ) {}
 
-    public function handle(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile): string
+    public function handle(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile, bool $force = false): string
     {
         $configuredTimeout = config('capell-frontend-optimizer.playwright.timeout', 120);
         $lockSeconds = max(
@@ -33,7 +33,7 @@ class GenerateCriticalCssAction
         );
 
         $criticalCssPath = Cache::lock('capell-frontend-optimizer:critical-css:' . $artifact->hash, $lockSeconds)
-            ->block($lockSeconds, fn (): string => $this->generateWithLock($artifact, $profile));
+            ->block($lockSeconds, fn (): string => $this->generateWithLock($artifact, $profile, $force));
 
         if (! is_string($criticalCssPath)) {
             throw new RuntimeException('Critical CSS generation did not return an artifact path.');
@@ -42,11 +42,11 @@ class GenerateCriticalCssAction
         return $criticalCssPath;
     }
 
-    private function generateWithLock(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile): string
+    private function generateWithLock(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile, bool $force): string
     {
         $artifact->refresh();
 
-        if (ResolveCriticalCssArtifactStateAction::run(
+        if (! $force && ResolveCriticalCssArtifactStateAction::run(
             $artifact->critical_css_path,
             $artifact->status,
             $artifact->signature,
