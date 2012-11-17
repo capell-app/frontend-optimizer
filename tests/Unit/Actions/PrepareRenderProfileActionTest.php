@@ -401,11 +401,7 @@ it('retains a stale sibling failed job until the fresh artifact is delivered', f
         'failed_at' => now(),
         'payload' => json_encode([
             'data' => [
-                'command' => sprintf(
-                    'O:1:"x":2:{s:21:"criticalCssArtifactId";i:%d;s:15:"renderProfileId";i:%d;}',
-                    $staleArtifact->id,
-                    $firstProfile->id,
-                ),
+                'command' => serialize(new GenerateCriticalCssJob($staleArtifact->id, $firstProfile->id)),
             ],
             'displayName' => GenerateCriticalCssJob::class,
         ], JSON_THROW_ON_ERROR),

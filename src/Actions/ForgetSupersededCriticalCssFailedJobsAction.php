@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Actions;
 
+use Capell\FrontendOptimizer\Data\FailedCriticalCssGenerationJobData;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
+use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\RenderProfileSelectionKey;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use ErrorException;
 use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
@@ -47,6 +50,12 @@ final class ForgetSupersededCriticalCssFailedJobsAction
 
     public function handle(FrontendCriticalCssArtifact $freshArtifact): int
     {
+        $freshArtifact = FrontendCriticalCssArtifact::query()->find($freshArtifact->getKey());
+
+        if (! $freshArtifact instanceof FrontendCriticalCssArtifact) {
+            return 0;
+        }
+
         if (! $this->deliverable($freshArtifact)) {
             return 0;
         }
@@ -73,8 +82,14 @@ final class ForgetSupersededCriticalCssFailedJobsAction
                 })
                 ->first());
 
-        $failedJobs = ResolveFailedCriticalCssGenerationJobsAction::run()
-            ->filter(fn ($failedJob): bool => $failedJob->artifactId !== $freshArtifact->id);
+        $currentUrls = [];
+        foreach (ResolveCriticalCssUrlStatusesAction::run() as $status) {
+            if ($status->artifactId === $freshArtifact->id && $status->state->isDeliverable()) {
+                $currentUrls[] = $status->url;
+            }
+        }
+
+        $failedJobs = ResolveFailedCriticalCssGenerationJobsAction::run();
 
         if ($failedJobs->isEmpty()) {
             return 0;
@@ -89,10 +104,18 @@ final class ForgetSupersededCriticalCssFailedJobsAction
         $forgotten = 0;
 
         foreach ($failedJobs as $failedJob) {
+            if ($failedJob->artifactId === $freshArtifact->id
+                || ! $this->hasDecodedProfileEvidence($failedJob)) {
+                continue;
+            }
+
             $staleArtifact = $staleArtifacts->get($failedJob->artifactId);
-            $staleUrls = $staleArtifact instanceof FrontendCriticalCssArtifact
-                ? $this->urls($staleArtifact)
-                : null;
+
+            if (! $staleArtifact instanceof FrontendCriticalCssArtifact) {
+                continue;
+            }
+
+            $staleUrls = $this->urls($staleArtifact);
             $failedProfile = $profilesById->get($failedJob->profileId);
             $failedAt = $this->failedAt($failedJob->failedAt);
             $selectionKey = $failedProfile instanceof FrontendRenderProfile
@@ -101,33 +124,62 @@ final class ForgetSupersededCriticalCssFailedJobsAction
                 : null;
             $currentProfile = $selectionKey === null ? null : $currentProfiles->get($selectionKey);
 
-            if (! is_array($staleUrls)
-                || ! $staleArtifact instanceof FrontendCriticalCssArtifact
+            if ($staleUrls === []
                 || ! $failedProfile instanceof FrontendRenderProfile
                 || $failedProfile->critical_css_artifact_id !== $staleArtifact->id
                 || ! $failedAt instanceof CarbonImmutable
                 || ! $currentProfile instanceof FrontendRenderProfile
                 || $currentProfile->critical_css_artifact_id !== $freshArtifact->id
                 || $currentProfile->status !== OptimizationStatus::Generated->value
+                || $currentProfile->last_selected_at === null
                 || ! $freshArtifact->generated_at instanceof CarbonInterface
                 || ! $freshArtifact->generated_at->isAfter($failedAt)
-                || array_diff($staleUrls, $freshUrls) !== []) {
+                || array_diff($staleUrls, $freshUrls) !== []
+                || array_diff($staleUrls, $currentUrls) !== []) {
                 continue;
             }
 
             $deleted = DB::table('failed_jobs')
                 ->where('uuid', $failedJob->uuid)
                 ->where('payload', $failedJob->payload)
-                ->when(
-                    $failedJob->failedAt !== null,
-                    static fn ($query) => $query->where('failed_at', $failedJob->failedAt),
-                )
+                ->where('failed_at', $failedJob->failedAt)
                 ->delete();
 
             $forgotten += $deleted;
         }
 
         return $forgotten;
+    }
+
+    private function hasDecodedProfileEvidence(FailedCriticalCssGenerationJobData $failedJob): bool
+    {
+        // failed_jobs is local queue persistence, but its payload is still
+        // treated as untrusted data. Never instantiate a class while checking
+        // the serialized command identity.
+        set_error_handler(static function (int $severity, string $message): never {
+            throw new ErrorException($message, 0, $severity);
+        });
+
+        try {
+            $payload = json_decode($failedJob->payload, true, 512, JSON_THROW_ON_ERROR);
+            $command = data_get($payload, 'data.command');
+
+            if (! is_string($command)) {
+                return false;
+            }
+
+            $decoded = unserialize($command, ['allowed_classes' => false]);
+            $properties = is_object($decoded) ? (array) $decoded : [];
+
+            return ($properties['__PHP_Incomplete_Class_Name'] ?? null) === GenerateCriticalCssJob::class
+                && ($properties['criticalCssArtifactId'] ?? null) === $failedJob->artifactId
+                && ($properties['renderProfileId'] ?? null) === $failedJob->profileId
+                && serialize($decoded) === $command;
+        } catch (Throwable) {
+            return false;
+        } finally {
+            restore_error_handler();
+        }
     }
 
     private function deliverable(FrontendCriticalCssArtifact $artifact): bool
@@ -156,15 +208,23 @@ final class ForgetSupersededCriticalCssFailedJobsAction
 
         if (is_array($listed)) {
             foreach ($listed as $url) {
-                if (is_string($url) && $url !== '') {
-                    $urls[] = rtrim($url, '/');
+                if (! is_string($url) || $url === '') {
+                    return [];
                 }
+
+                $urls[] = rtrim($url, '/');
             }
+        } elseif ($listed !== []) {
+            return [];
         }
 
         $contextUrl = data_get($artifact->signature, 'context.url');
 
-        if (is_string($contextUrl) && $contextUrl !== '') {
+        if ($contextUrl !== null && (! is_string($contextUrl) || $contextUrl === '')) {
+            return [];
+        }
+
+        if (is_string($contextUrl)) {
             $urls[] = rtrim($contextUrl, '/');
         }
 
@@ -178,7 +238,9 @@ final class ForgetSupersededCriticalCssFailedJobsAction
         }
 
         try {
-            return CarbonImmutable::parse($value);
+            $date = CarbonImmutable::createFromFormat('!Y-m-d H:i:s', $value);
+
+            return $date instanceof CarbonImmutable && $date->format('Y-m-d H:i:s') === $value ? $date : null;
         } catch (Throwable) {
             return null;
         }

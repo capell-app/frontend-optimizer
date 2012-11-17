@@ -102,6 +102,7 @@ class GenerateCriticalCssAction
 
             $this->finishRun($run, OptimizationStatus::Generated);
             InvalidateGeneratedCriticalCssCacheAction::run($artifact);
+            ForgetSupersededCriticalCssFailedJobsAction::run($artifact);
 
             return $criticalCssPath;
         } catch (Throwable $throwable) {

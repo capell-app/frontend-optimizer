@@ -55,13 +55,6 @@ class PrepareRenderProfileAction
         );
         $artifact = PersistCriticalCssArtifactAction::run($artifactData);
 
-        if ($artifact->wasRecentlyCreated) {
-            // A new row may still be pending or invalid. The cleanup action
-            // therefore waits for delivered, complete replacement coverage
-            // before forgetting a failed sibling.
-            ForgetSupersededCriticalCssFailedJobsAction::run($artifact);
-        }
-
         $profile->forceFill([
             'critical_css_artifact_id' => $artifact->getKey(),
             'critical_css_path' => $artifact->critical_css_path,
@@ -74,6 +67,10 @@ class PrepareRenderProfileAction
         }
 
         $profile->setRelation('criticalCssArtifact', $artifact);
+
+        if ($artifact->status === OptimizationStatus::Generated->value) {
+            ForgetSupersededCriticalCssFailedJobsAction::run($artifact);
+        }
 
         if (ClaimCriticalCssGenerationAction::run($artifact, $profile)) {
             $manifestPath = StoreRenderProfileManifestAction::run($profileData);
