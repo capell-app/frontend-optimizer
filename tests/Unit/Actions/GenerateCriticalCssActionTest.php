@@ -14,8 +14,38 @@ use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Contracts\Queue\Job as JobContract;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+
+it('rejects direct generation in web requests before acquiring a lock or changing generation state', function (bool $force): void {
+    $artifact = criticalCssArtifact('web-request');
+    $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
+        'hash' => 'web-request',
+        'scope' => OptimizationScope::Layout->value,
+        'signature' => ['assets' => []],
+        'status' => OptimizationStatus::Pending->value,
+    ]);
+    $generator = Mockery::mock(CriticalCssGenerator::class);
+    $generator->shouldNotReceive('generate');
+    Cache::shouldReceive('lock')->never();
+    $consoleState = new ReflectionProperty(app(), 'isRunningInConsole');
+    $wasRunningInConsole = $consoleState->getValue(app());
+    $consoleState->setValue(app(), false);
+
+    try {
+        expect(fn (): string => (new GenerateCriticalCssAction($generator))->handle($artifact, $profile, force: $force))
+            ->toThrow(LogicException::class, 'Critical CSS generation requires a console command or queue worker.');
+
+        expect($artifact->refresh()->status)->toBe(OptimizationStatus::Pending->value)
+            ->and($artifact->generation_attempts)->toBe(0)
+            ->and($profile->refresh()->status)->toBe(OptimizationStatus::Pending->value)
+            ->and($profile->runs()->count())->toBe(0);
+    } finally {
+        $consoleState->setValue(app(), $wasRunningInConsole);
+    }
+})->with(['normal generation' => false, 'forced generation' => true]);
 
 it('records critical css generation runs for successful and failed profile updates', function (): void {
     $artifact = criticalCssArtifact('profile-success');

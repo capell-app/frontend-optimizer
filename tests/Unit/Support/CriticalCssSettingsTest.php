@@ -6,6 +6,40 @@ use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\PlaywrightWaitStrategy;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
+use Illuminate\Support\Facades\Log;
+use Symfony\Component\Process\Process;
+
+it('validates capture concurrency as a positive integer', function (mixed $value, int $expected): void {
+    config()->set('capell-frontend-optimizer.playwright.capture_concurrency', $value);
+
+    expect(resolve(CriticalCssSettings::class)->captureConcurrency())->toBe($expected);
+})->with([
+    'serial' => [1, 1],
+    'default' => [4, 4],
+    'environment string' => ['2', 2],
+    'higher limit' => [8, 8],
+]);
+
+it('falls back to the default capture concurrency for an invalid setting instead of failing generation', function (mixed $value): void {
+    config()->set('capell-frontend-optimizer.playwright.capture_concurrency', $value);
+    $log = Log::spy();
+
+    expect(resolve(CriticalCssSettings::class)->captureConcurrency())->toBe(4);
+    $log->shouldHaveReceived('warning')->once();
+})->with([0, -1, '0', '-2', 'invalid', '', 1.5, true, null]);
+
+it('loads the capture concurrency environment setting with the unchanged default', function (string|false $value, int|string $expected): void {
+    $script = 'require "vendor/autoload.php"; $config = require "packages/frontend-optimizer/config/capell-frontend-optimizer.php"; echo json_encode($config["playwright"]["capture_concurrency"] ?? null, JSON_THROW_ON_ERROR);';
+    $process = new Process([PHP_BINARY, '-r', $script], dirname(__DIR__, 5), [
+        'CAPELL_FRONTEND_OPTIMIZER_CAPTURE_CONCURRENCY' => $value,
+    ]);
+    $process->mustRun();
+
+    expect(json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toBe($expected);
+})->with([
+    'default' => [false, 4],
+    'configured' => ['2', '2'],
+]);
 
 it('normalizes critical css settings from persisted settings values', function (): void {
     app()->instance(FrontendOptimizerSettings::class, frontendOptimizerSettings([

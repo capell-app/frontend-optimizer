@@ -8,6 +8,7 @@ use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\PlaywrightWaitStrategy;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 final class CriticalCssSettings
@@ -90,6 +91,26 @@ final class CriticalCssSettings
         return max(1, (int) $this->setting('playwright_timeout', config('capell-frontend-optimizer.playwright.timeout', 120)));
     }
 
+    public function captureConcurrency(): int
+    {
+        $configured = config('capell-frontend-optimizer.playwright.capture_concurrency', 4);
+        $concurrency = is_int($configured) || is_string($configured)
+            ? filter_var($configured, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+            : false;
+
+        if ($concurrency === false) {
+            // A bad setting must not fail the job: the job records generation
+            // failures as terminal, which would exhaust every artifact it touches.
+            Log::warning('Ignoring invalid critical CSS capture concurrency; using the default of 4.', [
+                'configured' => is_scalar($configured) ? $configured : get_debug_type($configured),
+            ]);
+
+            return 4;
+        }
+
+        return $concurrency;
+    }
+
     public function maxInlineCssBytes(): int
     {
         return max(1, (int) $this->setting('max_inline_css_bytes', 20000));
@@ -102,7 +123,7 @@ final class CriticalCssSettings
         return max(1, is_int($attempts) ? $attempts : 8);
     }
 
-    public function generationRunsOnSyncQueue(): bool
+    public function generationQueueIsUnsafe(): bool
     {
         if (! $this->automaticGenerationEnabled()) {
             return false;
@@ -110,11 +131,11 @@ final class CriticalCssSettings
 
         $connection = config('queue.default');
 
-        if (! is_string($connection)) {
-            return true;
-        }
-
-        return config(sprintf('queue.connections.%s.driver', $connection)) === 'sync';
+        // Deferred and failover drivers can execute in the web process after
+        // the response. Only durable worker queues may claim generation.
+        return ! is_string($connection) || ! in_array(config('queue.connections.' . $connection . '.driver'), [
+            'database', 'redis', 'sqs', 'beanstalkd',
+        ], true);
     }
 
     public function generationRetryDelaySeconds(int $attempt): int

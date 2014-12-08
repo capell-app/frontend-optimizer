@@ -152,7 +152,9 @@ Each `RouteRenderShapeData` supplies a stable `route:*` key, Laravel route name,
 
 Matching uses Laravel's current route name, not the request URL, so query strings do not create separate profiles. If no deliverable artifact exists, no shape matches, the request is authenticated, the feature is disabled, Vite is hot, or profile preparation fails, the component returns the exact blocking Vite markup from `@vite([$bundle])`, preserving hot-client, CSP, integrity, preload, and custom-attribute behavior. Route coverage is limited to active domains and paths owned by the current site. When bundle, budget, or variant inputs change, stale route profiles and orphaned artifacts are retired by stable route-and-host identity without crossing host boundaries. Artifact promotion continues through `InvalidateGeneratedCriticalCssCacheAction`, including the existing full-page output-cache invalidation.
 
-Automatic generation is skipped when the app is using Laravel's `sync` queue connection, because that would run Playwright inside the public response. Use a real queue connection and worker for automatic generation.
+Automatic generation requires a queue connection whose driver is `database`, `redis`, `sqs` or `beanstalkd`. Other drivers, including `sync`, `deferred`, `background` and `failover`, leave missing artifacts on blocking stylesheet output without claiming or dispatching generation. Deferred execution and failover to a deferred connection can still occupy the web process after the response.
+
+`GenerateCriticalCssAction` accepts direct execution only in console commands and queue workers. A web invocation throws before acquiring a generation lock or changing artifact state. Public rendering uses the preparation path to enqueue eligible work and serves the blocking stylesheet fallback until a validated artifact exists.
 
 Generated CSS is only inlined when all of these are true:
 
@@ -204,6 +206,8 @@ The extension settings page is backed by `FrontendOptimizerSettings` and `Fronte
 | `frontend_optimizer.max_inline_css_bytes`     | Maximum generated CSS size allowed for inline output.                |
 
 The Node binary still comes from config and can be overridden with `CAPELL_FRONTEND_OPTIMIZER_NODE`. Private-network targets remain blocked in production; local environments enable registered private targets by default, and can override that with `CAPELL_FRONTEND_OPTIMIZER_ALLOW_PRIVATE_TARGETS`.
+
+`capell-frontend-optimizer.playwright.capture_concurrency` controls the maximum number of targets captured at once within each generation process. Set `CAPELL_FRONTEND_OPTIMIZER_CAPTURE_CONCURRENCY=1` for serial captures; the default remains `4`. The value must be an integer of at least `1`, and each process is also bounded by its target count. This setting does not limit the number of queue workers. Lower concurrency may require a larger generation timeout for broad coverage.
 
 When a staging origin is protected by Site Lockdown's HTTP Basic mode, enable the opt-in credentials only for the staging warm command:
 

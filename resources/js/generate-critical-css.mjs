@@ -27,6 +27,15 @@ if (!payloadPath || !outputPath) {
 }
 
 const payload = JSON.parse(await fs.readFile(payloadPath, 'utf8'))
+const captureConcurrency =
+    payload.capture_concurrency === undefined ? 4 : payload.capture_concurrency
+
+if (!Number.isInteger(captureConcurrency) || captureConcurrency < 1) {
+    throw new Error(
+        'Critical CSS capture concurrency must be an integer of at least 1.',
+    )
+}
+
 const viewports =
     Array.isArray(payload.viewports) && payload.viewports.length > 0
         ? payload.viewports
@@ -974,7 +983,7 @@ const capture = async ({ target }) => {
 }
 
 try {
-    const concurrency = Math.min(4, captures.length)
+    const concurrency = Math.min(captureConcurrency, captures.length)
 
     await Promise.all(
         Array.from({ length: concurrency }, async (_, workerIndex) => {

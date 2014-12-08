@@ -183,7 +183,7 @@ it('fails the generation queue check when generation is enabled on the sync queu
 
     $check = new FrontendOptimizerHealthCheck;
 
-    expect($check->generationRunsOnSyncQueue())->toBeTrue()
+    expect($check->generationQueueIsUnsafe())->toBeTrue()
         ->and($check->generationQueueDriverCheck()->passed)->toBeFalse()
         ->and(FrontendOptimizerHealthCheck::passed())->toBeFalse();
 });
@@ -195,6 +195,27 @@ it('passes the generation queue check when automatic generation is disabled even
 
     $check = new FrontendOptimizerHealthCheck;
 
-    expect($check->generationRunsOnSyncQueue())->toBeFalse()
+    expect($check->generationQueueIsUnsafe())->toBeFalse()
         ->and($check->generationQueueDriverCheck()->passed)->toBeTrue();
 });
+
+it('reports generation queue safety by its durable driver', function (mixed $driver, bool $safe): void {
+    Config::set('queue.default', 'critical-css');
+    Config::set('queue.connections.critical-css', [
+        'driver' => $driver,
+        'connections' => ['database', 'deferred'],
+    ]);
+
+    expect((new FrontendOptimizerHealthCheck)->generationQueueDriverCheck()->passed)->toBe($safe);
+})->with([
+    'database' => ['database', true],
+    'redis' => ['redis', true],
+    'sqs' => ['sqs', true],
+    'beanstalkd' => ['beanstalkd', true],
+    'sync' => ['sync', false],
+    'deferred' => ['deferred', false],
+    'background' => ['background', false],
+    'failover to deferred' => ['failover', false],
+    'unknown' => ['custom', false],
+    'missing' => [null, false],
+]);

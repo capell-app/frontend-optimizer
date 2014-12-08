@@ -15,7 +15,7 @@ The default page-URL scope is the safest choice for sites whose pages have diffe
 
 ## Before enabling automatic generation
 
-Apply the package's database and settings migrations, then confirm Diagnostics passes for the optimizer renderer, writable local manifest/CSS storage, Node and generator readiness, and the queue connection. Automatic generation requires a non-`sync` queue and a running worker. The worker must also have the configured Node binary, the package's Playwright dependency, and a Chromium browser available; otherwise jobs fail and pages remain on their normal stylesheet output.
+Apply the package's database and settings migrations, then confirm Diagnostics passes for the optimizer renderer, writable local manifest/CSS storage, Node and generator readiness, and the queue connection. Automatic generation requires a `database`, `redis`, `sqs` or `beanstalkd` queue driver and a running worker. The worker must also have the configured Node binary, the package's Playwright dependency, and a Chromium browser available; otherwise jobs fail and pages remain on their normal stylesheet output.
 
 Generation only opens enabled, registered site domains. Production blocks private or reserved network targets by default. If a deployment uses an internal origin, configure the documented private-target controls deliberately and keep them limited to that trusted environment.
 

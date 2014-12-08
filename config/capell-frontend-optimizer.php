@@ -52,6 +52,7 @@ return [
     ],
 
     'playwright' => [
+        'capture_concurrency' => Env::get('CAPELL_FRONTEND_OPTIMIZER_CAPTURE_CONCURRENCY', 4),
         'target_headers' => (static function (): array {
             $raw = Env::get('CAPELL_FRONTEND_OPTIMIZER_TARGET_HEADERS_JSON');
 

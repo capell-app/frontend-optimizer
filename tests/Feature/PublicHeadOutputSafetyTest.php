@@ -18,8 +18,10 @@ use Capell\Frontend\Data\FrontendContext;
 use Capell\Frontend\Data\FrontendRuntimeManifestData;
 use Capell\Frontend\Enums\FrontendResourcePlacement;
 use Capell\Frontend\Enums\RenderingStrategyEnum;
+use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\AssetKind;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
+use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\Tests\Fixtures\Models\User;
 use Illuminate\Http\Request;
@@ -27,6 +29,60 @@ use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
+
+it('serves the blocking stylesheet fallback in web requests and queues only durable generation', function (bool $signedIn, string $driver, bool $queued): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'critical-css-web');
+    config()->set('queue.connections.critical-css-web', [
+        'driver' => $driver,
+        'connections' => ['database', 'deferred'],
+    ]);
+    $generator = Mockery::mock(CriticalCssGenerator::class);
+    $generator->shouldNotReceive('generate');
+    app()->instance(CriticalCssGenerator::class, $generator);
+
+    if ($signedIn) {
+        $this->actingAs(User::factory()->create());
+    }
+
+    $resourcePlan = frontendOptimizerPublicHeadResourcePlan();
+    frontendOptimizerSetPublicHeadContext($resourcePlan);
+    $consoleState = new ReflectionProperty(app(), 'isRunningInConsole');
+    $wasRunningInConsole = $consoleState->getValue(app());
+    $consoleState->setValue(app(), false);
+
+    try {
+        $html = Blade::render(
+            '<x-capell::app.head :livewire-enabled="false" :resource-plan="$resourcePlan" />',
+            ['resourcePlan' => $resourcePlan],
+        );
+    } finally {
+        $consoleState->setValue(app(), $wasRunningInConsole);
+    }
+
+    $profile = FrontendRenderProfile::query()->sole();
+    expect($html)->toContain('rel="stylesheet"')->toContain('theme.css')
+        ->not->toContain('data-critical-css')
+        ->not->toContain($profile->hash)
+        ->not->toContain('frontend_render_profiles')
+        ->not->toContain('capell-app/theme-foundation')
+        ->not->toContain('data-field-path')
+        ->not->toContain('data-model-id')
+        ->not->toContain('editor')
+        ->not->toContain('authoring')
+        ->not->toContain('signed')
+        ->and($profile->status)->toBe($queued ? OptimizationStatus::Queued->value : OptimizationStatus::Pending->value)
+        ->and($profile->criticalCssArtifact?->generation_attempts)->toBe($queued ? 1 : 0)
+        ->and($profile->runs()->count())->toBe(0);
+
+    Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, $queued ? 1 : 0);
+})->with(['anonymous' => false, 'non-admin' => true])->with([
+    'durable' => ['database', true],
+    'sync' => ['sync', false],
+    'deferred' => ['deferred', false],
+    'failover to deferred' => ['failover', false],
+]);
 
 it('keeps resource graph public head output safe for anonymous and non-admin visitors', function (bool $signedIn): void {
     Storage::fake('local');

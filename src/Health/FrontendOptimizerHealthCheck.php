@@ -133,13 +133,12 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
     }
 
     /**
-     * Asserts critical-CSS generation is not bound to the synchronous queue while
-     * automatic generation is enabled, which would run the Playwright generator
-     * inside the public request and blow the render budget.
+     * Automatic generation requires a durable worker queue so capture cannot
+     * occupy the web process during or after the public response.
      */
     public function generationQueueDriverCheck(): DoctorCheckResultData
     {
-        $isSafe = ! $this->generationRunsOnSyncQueue();
+        $isSafe = ! $this->generationQueueIsUnsafe();
 
         return new DoctorCheckResultData(
             label: (string) __('capell-frontend-optimizer::health.queue_driver.label'),
@@ -368,9 +367,9 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
         }
     }
 
-    public function generationRunsOnSyncQueue(): bool
+    public function generationQueueIsUnsafe(): bool
     {
-        return resolve(CriticalCssSettings::class)->generationRunsOnSyncQueue();
+        return resolve(CriticalCssSettings::class)->generationQueueIsUnsafe();
     }
 
     /** @param  'manifest_storage'|'critical_css_storage'  $kind */

@@ -10,6 +10,7 @@ use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Support\Facades\Cache;
+use LogicException;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use RuntimeException;
@@ -26,6 +27,10 @@ class GenerateCriticalCssAction
 
     public function handle(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile, bool $force = false): string
     {
+        if (! app()->runningInConsole()) {
+            throw new LogicException('Critical CSS generation requires a console command or queue worker.');
+        }
+
         $configuredTimeout = config('capell-frontend-optimizer.playwright.timeout', 120);
         $lockSeconds = max(
             30,

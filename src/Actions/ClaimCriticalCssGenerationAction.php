@@ -27,7 +27,7 @@ final class ClaimCriticalCssGenerationAction
     {
         if (! $this->criticalCssSettings->automaticGenerationEnabled()
             || $this->criticalCssSettings->profileDisablesCriticalCss($profile->signature)
-            || $this->criticalCssSettings->generationRunsOnSyncQueue()
+            || $this->criticalCssSettings->generationQueueIsUnsafe()
             || resolve(CriticalCssGenerationPause::class)->isPaused()) {
             return false;
         }

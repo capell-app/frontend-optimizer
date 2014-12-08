@@ -35,6 +35,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
 
     public function generate(FrontendCriticalCssArtifact $artifact): string
     {
+        $captureConcurrency = $this->criticalCssSettings->captureConcurrency();
         $targets = collect($this->coverageUrls($artifact))
             ->map(fn (string $url): array => $this->resolveSafeTarget($url))
             ->values()
@@ -48,6 +49,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         $localDisk = $this->filesystems->disk('local');
 
         $localDisk->put($payloadPath, json_encode([
+            'capture_concurrency' => $captureConcurrency,
             'color_schemes' => ['light', 'dark'],
             'asset_origins' => $assetOrigins,
             'eligible_stylesheet_paths' => $this->eligibleStylesheetPaths($artifact),

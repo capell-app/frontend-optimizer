@@ -47,6 +47,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
     config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
     config()->set('capell-frontend-optimizer.playwright.browsers_path', '/tmp/shared-playwright');
+    config()->set('capell-frontend-optimizer.playwright.capture_concurrency', 2);
     config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
     config()->set('capell-frontend-optimizer.playwright.target_headers', [
         'Authorization' => 'Basic redacted',
@@ -121,6 +122,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
     expect($payload['inline_css_overhead_bytes'])->toBe(strlen("body { margin: 0; }\n"));
     expect($payload['playwright_browsers_path'])->toBe('/tmp/shared-playwright');
     putenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN');
+    expect($payload['capture_concurrency'] ?? null)->toBe(2);
 });
 
 it('passes opt-in staging Basic authentication to Playwright without persisting the credential', function (): void {

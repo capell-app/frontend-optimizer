@@ -12,6 +12,7 @@ use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
+use Capell\FrontendOptimizer\Support\RenderProfileAssetRenderer;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
@@ -208,13 +209,16 @@ it('does not dispatch generation from public rendering when the queue is synchro
     Bus::assertNotDispatched(GenerateCriticalCssJob::class);
 });
 
-it('does not dispatch generation through a custom-named synchronous queue connection', function (): void {
+it('keeps blocking stylesheets without claiming generation on unsafe queue drivers', function (mixed $driver): void {
     Storage::fake('local');
     Bus::fake();
     config()->set('queue.default', 'critical-css-local');
-    config()->set('queue.connections.critical-css-local.driver', 'sync');
+    config()->set('queue.connections.critical-css-local', [
+        'driver' => $driver,
+        'connections' => ['database', 'deferred'],
+    ]);
 
-    PrepareRenderProfileAction::run(
+    $profile = PrepareRenderProfileAction::run(
         scope: OptimizationScope::Layout,
         context: ['layout' => 'landing'],
         assetSets: [FrontendAssetSet::make()->css('hero', '/build/hero.css', AssetLoadingStrategy::Critical)],
@@ -222,7 +226,32 @@ it('does not dispatch generation through a custom-named synchronous queue connec
     );
 
     Bus::assertNotDispatched(GenerateCriticalCssJob::class);
-});
+    expect($profile->status)->toBe(OptimizationStatus::Pending->value)
+        ->and($profile->criticalCssArtifact?->refresh()->generation_attempts)->toBe(0)
+        ->and($profile->manifest)->toBeNull()
+        ->and(resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml())
+        ->toContain('<link rel="stylesheet" href="/build/hero.css">')
+        ->not->toContain('data-critical-css')
+        ->not->toContain($profile->hash);
+})->with(['sync', 'deferred', 'background', 'failover', 'custom', null]);
+
+it('dispatches generation through each durable driver regardless of the connection name', function (string $driver): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'critical-css-worker');
+    config()->set('queue.connections.critical-css-worker.driver', $driver);
+
+    $profile = PrepareRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [FrontendAssetSet::make()->css('hero', '/build/hero.css', AssetLoadingStrategy::Critical)],
+        url: 'https://example.test/landing',
+    );
+
+    Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
+    expect($profile->status)->toBe(OptimizationStatus::Queued->value)
+        ->and($profile->criticalCssArtifact?->generation_attempts)->toBe(1);
+})->with(['database', 'redis', 'sqs', 'beanstalkd']);
 
 it('does not dispatch generation when the optimizer is disabled', function (): void {
     Storage::fake('local');

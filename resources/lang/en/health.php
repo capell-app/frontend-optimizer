@@ -46,10 +46,10 @@ return [
         'remediation' => 'Check filesystem permissions on the configured manifest path so render profiles can be persisted.',
     ],
     'queue_driver' => [
-        'failed' => 'Automatic critical-CSS generation is enabled while the queue driver is "sync"; generation would run the real browser inside the public request.',
+        'failed' => 'Automatic critical-CSS generation requires a durable worker queue; the configured driver is unsupported.',
         'label' => 'Frontend Optimizer generation queue driver',
-        'passed' => 'Critical-CSS generation is dispatched to an asynchronous queue.',
-        'remediation' => 'Configure a non-sync queue connection or disable automatic critical-CSS generation so the Playwright generator runs out of band.',
+        'passed' => 'Automatic critical-CSS generation is disabled or uses a durable worker queue.',
+        'remediation' => 'Configure a database, redis, sqs or beanstalkd queue connection and worker, or disable automatic critical-CSS generation.',
     ],
     'renderer_binding' => [
         'failed' => 'The public asset manifest renderer is not bound to the Frontend Optimizer; pages render with the default renderer and receive no optimization.',

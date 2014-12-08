@@ -47,7 +47,11 @@ beforeEach(function (): void {
         $table->unsignedInteger('available_at');
         $table->unsignedInteger('created_at');
     });
-    app()->instance(CriticalCssGenerator::class, new PausedCriticalCssTestGenerator);
+    $generator = new PausedCriticalCssTestGenerator;
+    app()->instance(CriticalCssGenerator::class, $generator);
+    // Bound under its own class too, so tests get it typed without a runtime instanceof guard
+    // that static analysis resolves against the production generator binding.
+    app()->instance(PausedCriticalCssTestGenerator::class, $generator);
 });
 
 final class PausedCriticalCssTestGenerator implements CriticalCssGenerator
@@ -125,8 +129,7 @@ function processPausedCriticalCssJob(): Job
 
 it('defers beyond the retry limit with fresh delayed jobs and generates once after expiry', function (): void {
     [$artifact, $profile] = pausedCriticalCssPlan();
-    $generator = app(CriticalCssGenerator::class);
-    throw_unless($generator instanceof PausedCriticalCssTestGenerator);
+    $generator = app(PausedCriticalCssTestGenerator::class);
     PauseCriticalCssGenerationAction::run(60, 'deploy-one');
     $logger = Log::spy();
 
@@ -202,8 +205,7 @@ it('keeps the deferred claim fresh when the owner resumes generation', function 
 
 it('does not replenish attempts already spent on capture failures before a pause', function (): void {
     [$artifact, $profile] = pausedCriticalCssPlan();
-    $generator = app(CriticalCssGenerator::class);
-    throw_unless($generator instanceof PausedCriticalCssTestGenerator);
+    $generator = app(PausedCriticalCssTestGenerator::class);
     $generator->fail = true;
 
     foreach ([30, 120] as $backoff) {
@@ -229,8 +231,7 @@ it('does not replenish attempts already spent on capture failures before a pause
 
 it('still forces synchronous generation while paused and drops the now-deliverable queued copy', function (): void {
     [$artifact, $profile] = pausedCriticalCssPlan();
-    $generator = app(CriticalCssGenerator::class);
-    throw_unless($generator instanceof PausedCriticalCssTestGenerator);
+    $generator = app(PausedCriticalCssTestGenerator::class);
     GenerateCriticalCssAction::run($artifact, $profile);
     PauseCriticalCssGenerationAction::run(600, 'deploy-one');
 
