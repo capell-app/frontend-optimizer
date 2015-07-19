@@ -6,6 +6,7 @@ use Capell\FrontendOptimizer\Actions\ResolveCriticalCssUrlStatusesAction;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
+use Capell\FrontendOptimizer\Manifest\FrontendOptimizerRecoveryScheduleContribution;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CriticalCssGeneratorRuntime;
@@ -129,6 +130,87 @@ function putFrontendOptimizerStatusCss(string $path, string $css, bool $validMan
     ], JSON_THROW_ON_ERROR));
 }
 
+function frontendOptimizerRecoveryManifestCommand(): string
+{
+    $manifest = json_decode(File::get(__DIR__ . '/../../../capell.json'), true, flags: JSON_THROW_ON_ERROR);
+
+    if (! is_array($manifest) || ! is_array($manifest['contributes'] ?? null)) {
+        throw new RuntimeException('Expected manifest contributions.');
+    }
+
+    $schedules = array_values(array_filter(
+        $manifest['contributes'],
+        static fn (mixed $contribution): bool => is_array($contribution)
+            && ($contribution['type'] ?? null) === 'scheduled-job'
+            && ($contribution['class'] ?? null) === FrontendOptimizerRecoveryScheduleContribution::class,
+    ));
+
+    if (count($schedules) !== 1 || ! is_string($schedules[0]['command'] ?? null)) {
+        throw new RuntimeException('Expected exactly one manifest recovery command.');
+    }
+
+    return $schedules[0]['command'];
+}
+
+it('runs the manifest recovery command successfully against healthy artifacts and removes its storage probes', function (): void {
+    Bus::fake();
+    $path = 'capell/frontend-optimizer/critical-css/scheduled.css';
+    putFrontendOptimizerStatusCss($path, str_repeat('.ready{display:block}', 16));
+    $artifact = createFrontendOptimizerStatusArtifact('https://example.test/scheduled', OptimizationStatus::Generated->value, $path, attempts: 1);
+    $files = Storage::disk('local')->allFiles();
+
+    $this->artisan(frontendOptimizerRecoveryManifestCommand() . ' --json')
+        ->expectsOutputToContain('"status": "passed"')
+        ->expectsOutputToContain('"state": "exists"')
+        ->expectsOutputToContain('"requeued": 0')
+        ->assertExitCode(0);
+
+    expect(Storage::disk('local')->allFiles())->toBe($files)
+        ->and($artifact->fresh()?->generation_attempts)->toBe(1);
+    Bus::assertNothingDispatched();
+});
+
+it('keeps the manifest recovery command failing when a storage probe cannot write', function (string $directory, string $messageKey): void {
+    Bus::fake();
+    $path = 'capell/frontend-optimizer/critical-css/storage-failure.css';
+    putFrontendOptimizerStatusCss($path, str_repeat('.ready{display:block}', 16));
+    createFrontendOptimizerStatusArtifact('https://example.test/storage-failure', OptimizationStatus::Generated->value, $path);
+    $disk = Mockery::mock(Storage::disk('local'));
+    $disk->shouldReceive('put')
+        ->withArgs(static fn (string $path, string $contents): bool => str_starts_with($path, $directory . '/.frontend-optimizer-health-probe-'))
+        ->once()
+        ->andThrow(new RuntimeException('Storage is not writable.'));
+    Storage::shouldReceive('disk')->with('local')->andReturn($disk);
+
+    $this->artisan(frontendOptimizerRecoveryManifestCommand() . ' --json')
+        ->expectsOutputToContain('"status": "failed"')
+        ->expectsOutputToContain((string) __('capell-frontend-optimizer::health.' . $messageKey . '.failed'))
+        ->expectsOutputToContain('"requeued": 0')
+        ->assertExitCode(1);
+
+    Bus::assertNothingDispatched();
+})->with([
+    'manifest storage' => ['capell/frontend-optimizer/manifests', 'manifest_storage'],
+    'critical CSS storage' => ['capell/frontend-optimizer/critical-css', 'critical_css_storage'],
+]);
+
+it('keeps the manifest recovery command failing when the generator is unavailable', function (): void {
+    Bus::fake();
+    $path = 'capell/frontend-optimizer/critical-css/generator-failure.css';
+    putFrontendOptimizerStatusCss($path, str_repeat('.ready{display:block}', 16));
+    createFrontendOptimizerStatusArtifact('https://example.test/generator-failure', OptimizationStatus::Generated->value, $path);
+    config()->set('capell-frontend-optimizer.playwright.node_binary', storage_path('missing-node'));
+    app()->forgetInstance(CriticalCssGeneratorRuntime::class);
+    app()->forgetInstance(CriticalCssSettings::class);
+
+    $this->artisan(frontendOptimizerRecoveryManifestCommand() . ' --json')
+        ->expectsOutputToContain('"status": "failed"')
+        ->expectsOutputToContain('"message": ' . json_encode((string) __('capell-frontend-optimizer::health.generator.failed'), JSON_THROW_ON_ERROR))
+        ->assertExitCode(1);
+
+    Bus::assertNothingDispatched();
+});
+
 it('reports per-url exists missing stale and oversize states with attempt evidence', function (): void {
     $validPath = 'capell/frontend-optimizer/critical-css/valid.css';
     $stalePath = 'capell/frontend-optimizer/critical-css/stale.css';
@@ -234,7 +316,7 @@ it('accepts a validated truncated artifact as delivered without requeueing it', 
     Bus::assertNothingDispatched();
 });
 
-it('requeues a due artifact once and keeps returning failure until generation completes', function (): void {
+it('runs the manifest recovery command to requeue a due artifact once and fails until generation completes', function (): void {
     Bus::fake();
     $artifact = createFrontendOptimizerStatusArtifact(
         'https://example.test/recover',
@@ -243,10 +325,10 @@ it('requeues a due artifact once and keeps returning failure until generation co
     );
     $artifact->forceFill(['next_generation_attempt_at' => now()->subMinute()])->save();
 
-    $this->artisan('capell:frontend-optimizer:status', [
-        '--repair' => true,
-        '--json' => true,
-    ])->expectsOutputToContain('"requeued": 1')->assertFailed();
+    $this->artisan(frontendOptimizerRecoveryManifestCommand() . ' --json')
+        ->expectsOutputToContain('"status": "failed"')
+        ->expectsOutputToContain('"requeued": 1')
+        ->assertExitCode(1);
 
     $artifact->refresh();
     expect($artifact->generation_attempts)->toBe(2)
@@ -254,9 +336,10 @@ it('requeues a due artifact once and keeps returning failure until generation co
         ->and($artifact->next_generation_attempt_at)->toBeNull();
     Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
 
-    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--json' => true])
+    $this->artisan(frontendOptimizerRecoveryManifestCommand() . ' --json')
+        ->expectsOutputToContain('"status": "failed"')
         ->expectsOutputToContain('"requeued": 0')
-        ->assertFailed();
+        ->assertExitCode(1);
     Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
 });
 

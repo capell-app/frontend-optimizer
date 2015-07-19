@@ -154,7 +154,7 @@ Screenshot contract: `docs/screenshots.json`.
 ### Scheduled commands
 
 - `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`
-- `capell:frontend-optimizer:status --repair (everyFiveMinutes; manifest declared)`
+- `capell:frontend-optimizer:status --repair --probe-storage (everyFiveMinutes; manifest declared)`
 
 ### Console command classes
 
@@ -201,7 +201,7 @@ Screenshot contract: `docs/screenshots.json`.
 - Database changes: package migrations are declared.
 - Config: `config/capell-frontend-optimizer.php`.
 - Settings: `Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings`.
-- Queues or schedules: scheduled commands `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair (everyFiveMinutes; manifest declared)`; queue jobs `GenerateCriticalCssJob`.
+- Queues or schedules: scheduled commands `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair --probe-storage (everyFiveMinutes; manifest declared)`; queue jobs `GenerateCriticalCssJob`.
 - Cache tags: `frontend-optimizer`.
 - Commands: `capell:frontend-optimizer:generate-critical-css`, `capell:frontend-optimizer:prune-profiles`, `capell:frontend-optimizer:status`.
 
@@ -210,7 +210,7 @@ Screenshot contract: `docs/screenshots.json`.
 - Keep required Capell packages on compatible v4 releases: `capell-app/admin`, `capell-app/core`, `capell-app/frontend`.
 - Run migrations before opening package resources or public routes.
 - Review package configuration before production-like verification: `config/capell-frontend-optimizer.php`, `Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings`.
-- Keep the host Laravel scheduler running so package-registered schedules can execute: `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair (everyFiveMinutes; manifest declared)`.
+- Keep the host Laravel scheduler running so package-registered schedules can execute: `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair --probe-storage (everyFiveMinutes; manifest declared)`.
 - Keep public Blade and cached HTML free of authoring markers, model IDs, permissions, signed editor URLs, and lazy database queries.
 - Custom write integrations must preserve invalidation for `frontend-optimizer` cache tags.
 
@@ -233,6 +233,7 @@ Screenshot contract: `docs/screenshots.json`.
 
 - [Package docs](docs/README.md)
 - [Overview](docs/overview.md)
+- [Worked extension examples](docs/extension-contracts.md)
 - [Admin guide](docs/admin-guide.md)
 - Configuration files: [`config/capell-frontend-optimizer.php`](config/capell-frontend-optimizer.php).
 - [Troubleshooting](#troubleshooting)
