@@ -77,6 +77,13 @@ For a site artifact, Capell chooses one enabled public URL for each distinct pag
 
 Public rendering must not block on generation. Until CSS exists, `RenderProfileAssetRenderer` renders normal stylesheet output for the profile. If generation fails, `GenerateCriticalCssAction` records the failed run and leaves rendering on the fallback path.
 
+Failed-generation records are retained until a replacement is demonstrably safe to forget. Creating a newer artifact
+row, sharing one URL, or queueing another attempt is not enough: cleanup requires the current render selection to point
+to the replacement, the generated file and manifest to pass the deliverability validator, a completion timestamp later
+than the failed run, and coverage that fully contains every URL from the failed artifact. This prevents a pending,
+partial, or unselected replacement from hiding a real failed job from release health checks. The application-level
+reconciliation command can remove only records that satisfy the same evidence requirements.
+
 Generated critical CSS is also retained when the deferred full stylesheet itself fails to load. Critical-eligible links carry Core's stylesheet-recovery metadata and load `/vendor/capell-frontend/stylesheet-recovery.js` before the stylesheet. The runtime:
 
 - keeps the generated critical CSS in place;

@@ -56,10 +56,9 @@ class PrepareRenderProfileAction
         $artifact = PersistCriticalCssArtifactAction::run($artifactData);
 
         if ($artifact->wasRecentlyCreated) {
-            // A brand new artifact row means this target's content signature
-            // genuinely changed — it is now the authoritative attempt for its
-            // URL(s), so any older sibling's stale failed_jobs entry is noise
-            // from a superseded attempt, not a live problem.
+            // A new row may still be pending or invalid. The cleanup action
+            // therefore waits for delivered, complete replacement coverage
+            // before forgetting a failed sibling.
             ForgetSupersededCriticalCssFailedJobsAction::run($artifact);
         }
 
@@ -73,6 +72,7 @@ class PrepareRenderProfileAction
         if ($profile->isDirty()) {
             $profile->save();
         }
+
         $profile->setRelation('criticalCssArtifact', $artifact);
 
         if (ClaimCriticalCssGenerationAction::run($artifact, $profile)) {

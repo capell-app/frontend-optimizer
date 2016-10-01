@@ -163,6 +163,7 @@ it('reclaims an abandoned queued generation claim', function (): void {
     Bus::fake();
     config()->set('queue.default', 'database');
     config()->set('capell-frontend-optimizer.generation_claim_timeout_seconds', 60);
+
     $arguments = [
         'scope' => OptimizationScope::Layout,
         'context' => ['layout' => 'landing'],
@@ -321,6 +322,7 @@ it('backs off failed artifacts and stops automatic retries after the configured 
     Bus::fake();
     config()->set('queue.default', 'database');
     config()->set('capell-frontend-optimizer.generation_retry.max_attempts', 2);
+
     $arguments = [
         'scope' => OptimizationScope::PageUrl,
         'context' => ['page' => ['id' => 10]],
@@ -376,7 +378,7 @@ it('keys artifacts from content inputs so timestamp churn is stable and a theme 
         ->and(FrontendCriticalCssArtifact::query()->count())->toBe(3);
 });
 
-it('forgets a stale sibling failed job once a fresh artifact supersedes the same route', function (): void {
+it('retains a stale sibling failed job until the fresh artifact is delivered', function (): void {
     Storage::fake('local');
     Bus::fake();
     config()->set('queue.default', 'database');
@@ -416,7 +418,7 @@ it('forgets a stale sibling failed job once a fresh artifact supersedes the same
     $secondProfile = $prepareForUrl('/build/theme.222.css');
 
     expect($secondProfile->critical_css_artifact_id)->not->toBe($staleArtifact->id)
-        ->and(DB::table('failed_jobs')->where('uuid', $staleUuid)->exists())->toBeFalse();
+        ->and(DB::table('failed_jobs')->where('uuid', $staleUuid)->exists())->toBeTrue();
 });
 
 it('does not update an unchanged render profile on each render', function (): void {
