@@ -164,7 +164,7 @@ test('sends the cache bypass secret only to the private origin request', async (
             privateRequest.headers['X-Capell-HTML-Cache-Bypass'],
             secret,
         )
-        assert.equal(privateRequest.headers.Host, 'public.example.test')
+        assert.equal(privateRequest.headers.Host, undefined)
         assert.equal(privateRequest.headers.host, 'public.example.test')
         assert.equal(
             privateRequest.headers['X-Forwarded-Host'],

@@ -239,14 +239,33 @@ const capture = async ({ target }) => {
         }
 
         if (requestUrl.origin === privateRequestUrl.origin) {
-            const response = await route.fetch({
-                headers: {
-                    ...route.request().headers(),
-                    ...extraHTTPHeaders,
-                    ...privateRequestHeaders,
-                    host: target.host,
-                },
-            })
+            // Private HTML navigation needs fetch/fulfill so the validated Host
+            // header survives the loopback request. Asset requests are handled
+            // with route.continue below; refetching and fulfilling those routes
+            // can race Playwright's redirect handling and double-handle a route.
+            const headers = {
+                ...route.request().headers(),
+                ...extraHTTPHeaders,
+                ...privateRequestHeaders,
+                host: target.host,
+            }
+            delete headers.Host
+
+            const request = route.request()
+            const isNavigationRequest =
+                typeof request.isNavigationRequest === 'function'
+                    ? request.isNavigationRequest()
+                    : typeof request.resourceType === 'function'
+                      ? request.resourceType() === 'document'
+                      : request.url() === privateRequestUrl.href
+
+            if (!isNavigationRequest) {
+                await route.continue({ headers })
+
+                return
+            }
+
+            const response = await route.fetch({ headers, maxRedirects: 0 })
             await route.fulfill({ response })
 
             return
@@ -259,22 +278,15 @@ const capture = async ({ target }) => {
             requestUrl.protocol = privateRequestUrl.protocol
             requestUrl.host = privateRequestUrl.host
 
-            const response = await route.fetch({
-                url: requestUrl.href,
-                headers: {
-                    ...route.request().headers(),
-                    ...extraHTTPHeaders,
-                    ...privateRequestHeaders,
-                    host: target.host,
-                },
-            })
-            await route.fulfill({
-                response,
-                headers: {
-                    ...response.headers(),
-                    'access-control-allow-origin': privateRequestUrl.origin,
-                },
-            })
+            const headers = {
+                ...route.request().headers(),
+                ...extraHTTPHeaders,
+                ...privateRequestHeaders,
+                host: target.host,
+            }
+            delete headers.Host
+
+            await route.continue({ url: requestUrl.href, headers })
 
             return
         }

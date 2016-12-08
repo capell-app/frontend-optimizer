@@ -66,7 +66,9 @@ it('requires complete non-empty captures and permits only validated asset origin
         ->toContain("'X-Capell-HTML-Cache-Bypass'")
         ->toContain('privateRequestHeaders')
         ->toContain('host: target.host')
-        ->toContain("'access-control-allow-origin': privateRequestUrl.origin")
+        ->toContain("typeof request.isNavigationRequest === 'function'")
+        ->toContain('await route.continue({ headers })')
+        ->toContain('maxRedirects: 0')
         ->toContain('const response = await navigate(page, privateRequestUrl)')
         ->toContain("link.crossOrigin = 'anonymous'")
         ->toContain("link.removeAttribute('href')")
@@ -93,6 +95,34 @@ it('continues canonical same origin requests without refetching an intercepted r
     expect($source)
         ->toContain('privateRequestUrl.origin === targetUrl.origin')
         ->toContain('await route.continue()');
+});
+
+it('continues rewritten asset requests without refetching an intercepted route', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    if (! is_string($source)) {
+        throw new RuntimeException('Unable to read the critical CSS generator source.');
+    }
+
+    $matched = preg_match(
+        '/if \(\s*requestUrl\.origin === targetUrl\.origin\s*&&\s*privateRequestUrl\.origin !== targetUrl\.origin\s*\) \{(?<branch>.*?)\n        \}\s*\n\s*await route\.continue\(\)/s',
+        $source,
+        $matches,
+    );
+
+    if ($matched !== 1 || ! isset($matches['branch']) || ! is_string($matches['branch'])) {
+        throw new RuntimeException('Unable to locate the rewritten asset route branch.');
+    }
+
+    expect($matches['branch'])
+        ->toContain('await route.continue({ url: requestUrl.href, headers })')
+        ->not->toContain('route.fetch')
+        ->not->toContain('route.fulfill');
+
+    expect($source)
+        ->toContain('const isNavigationRequest')
+        ->toContain('const response = await route.fetch({ headers, maxRedirects: 0 })')
+        ->toContain('await route.fulfill({ response })');
 });
 
 it('uses rendered geometry instead of selector-name shortcuts for fold detection', function (): void {
