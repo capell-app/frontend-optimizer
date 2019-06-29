@@ -68,11 +68,11 @@ final class StatusCriticalCssArtifactsCommand extends Command
             ],
             $checks->map(static fn (DoctorCheckResultData $check): array => [
                 $check->label,
-                (string) __(($check->evidence['state'] ?? null) === 'unverified'
-                    ? 'capell-frontend-optimizer::health.state_unverified'
-                    : ($check->passed
-                    ? 'capell-frontend-optimizer::commands.status.state_ok'
-                    : 'capell-frontend-optimizer::commands.status.state_failed')),
+                (string) match (true) {
+                    ($check->evidence['state'] ?? null) === 'unverified' => __('capell-frontend-optimizer::health.state_unverified'),
+                    $check->passed => __('capell-frontend-optimizer::commands.status.state_ok'),
+                    default => __('capell-frontend-optimizer::commands.status.state_failed'),
+                },
                 $check->message,
             ])->all(),
         );

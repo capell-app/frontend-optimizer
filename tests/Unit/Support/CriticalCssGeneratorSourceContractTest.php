@@ -67,12 +67,12 @@ it('requires complete non-empty captures and permits only validated asset origin
         ->toContain('privateRequestHeaders')
         ->toContain('host: target.host')
         ->toContain("typeof request.isNavigationRequest === 'function'")
-        ->toContain('await route.continue({ headers })')
+        ->toMatch('/await\s+route\.continue\s*\(\s*\{\s*headers\s*,?\s*\}\s*\)/')
         ->toContain('maxRedirects: 0')
         ->toContain('const response = await navigate(page, privateRequestUrl)')
         ->toContain("link.crossOrigin = 'anonymous'")
         ->toContain("link.removeAttribute('href')")
-        ->toContain("page.unrouteAll({ behavior: 'wait' })")
+        ->toMatch("/page\\.unrouteAll\\s*\\(\\s*\\{\\s*behavior\\s*:\\s*'wait'\\s*,?\\s*\\}\\s*\\)/")
         ->not->toContain('[401, 403, 404, 410].includes');
 });
 
@@ -105,7 +105,7 @@ it('refetches rewritten asset requests instead of continuing a cross-protocol ov
     }
 
     $matched = preg_match(
-        '/if \(\s*requestUrl\.origin === targetUrl\.origin\s*&&\s*privateRequestUrl\.origin !== targetUrl\.origin\s*\) \{(?<branch>.*?)\n        \}\s*\n\s*await route\.continue\(\)/s',
+        '/if\s*\(\s*requestUrl\.origin\s*===\s*targetUrl\.origin\s*&&\s*privateRequestUrl\.origin\s*!==\s*targetUrl\.origin\s*\)\s*\{(?<branch>.*?)\}\s*await\s+route\.continue\s*\(\s*\)/s',
         $source,
         $matches,
     );
@@ -121,15 +121,15 @@ it('refetches rewritten asset requests instead of continuing a cross-protocol ov
     // navigation, nothing here checks page.url()/response.ok() afterwards, so
     // redirects are left to resolve inside the fetch (no maxRedirects: 0).
     expect($matches['branch'])
-        ->toContain('const response = await route.fetch({ url: requestUrl.href, headers })')
-        ->toContain('await route.fulfill({ response })')
-        ->not->toContain('await route.continue(')
+        ->toMatch('/const\s+response\s*=\s*await\s+route\.fetch\s*\(\s*\{\s*url\s*:\s*requestUrl\.href\s*,\s*headers\s*,?\s*\}\s*\)/')
+        ->toMatch('/await\s+route\.fulfill\s*\(\s*\{\s*response\s*,?\s*\}\s*\)/')
+        ->not->toMatch('/await\s+route\.continue\s*\(/')
         ->not->toContain('maxRedirects');
 
     expect($source)
         ->toContain('const isNavigationRequest')
-        ->toContain('const response = await route.fetch({ headers, maxRedirects: 0 })')
-        ->toContain('await route.fulfill({ response })');
+        ->toMatch('/const\s+response\s*=\s*await\s+route\.fetch\s*\(\s*\{\s*headers\s*,\s*maxRedirects\s*:\s*0\s*,?\s*\}\s*\)/')
+        ->toMatch('/await\s+route\.fulfill\s*\(\s*\{\s*response\s*,?\s*\}\s*\)/');
 });
 
 it('uses rendered geometry instead of selector-name shortcuts for fold detection', function (): void {

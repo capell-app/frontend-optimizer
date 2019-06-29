@@ -69,10 +69,6 @@ class PrepareRenderProfileAction
 
         $profile->setRelation('criticalCssArtifact', $artifact);
 
-        if ($artifact->status === OptimizationStatus::Generated->value) {
-            ForgetSupersededCriticalCssFailedJobsAction::run($artifact);
-        }
-
         if (ClaimCriticalCssGenerationAction::run($artifact, $profile)) {
             $manifestPath = StoreRenderProfileManifestAction::run($profileData);
             $profile->forceFill([

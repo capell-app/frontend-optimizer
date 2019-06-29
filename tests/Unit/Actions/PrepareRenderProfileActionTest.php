@@ -449,3 +449,59 @@ it('does not update an unchanged render profile on each render', function (): vo
         ->and($sameProfile->getAttribute('updated_at'))->toEqual($updatedAt)
         ->and($writeQueries)->toBe([]);
 });
+
+it('reuses generated critical css without scanning site coverage or failed jobs during rendering', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+    $arguments = [
+        'scope' => OptimizationScope::PageUrl,
+        'context' => ['page' => ['id' => 99]],
+        'assetSets' => [FrontendAssetSet::make()->css('site', '/build/site.css', AssetLoadingStrategy::Critical, criticalEligible: true)],
+        'url' => 'https://example.test/generated',
+    ];
+    $profile = PrepareRenderProfileAction::run(...$arguments);
+    $artifact = $profile->criticalCssArtifact;
+    throw_unless($artifact instanceof FrontendCriticalCssArtifact, RuntimeException::class);
+
+    $path = 'frontend-optimizer/critical-css/generated.css';
+    $css = 'body{color:#111}' . str_repeat('/* validated capture */', 16);
+    Storage::disk('local')->put($path, $css);
+    Storage::disk('local')->put($path . '.json', json_encode([
+        'expected_stylesheet_paths' => ['/build/site.css'],
+        'activated_stylesheet_paths' => ['/build/site.css'],
+        'readable_stylesheet_paths' => ['/build/site.css'],
+        'stylesheet_rule_count' => 30,
+        'output_bytes' => strlen($css),
+        'output_sha256' => hash('sha256', $css),
+    ], JSON_THROW_ON_ERROR));
+    $artifact->forceFill([
+        'critical_css_path' => $path,
+        'generated_at' => now(),
+        'status' => OptimizationStatus::Generated->value,
+    ])->save();
+
+    $maintenanceQueries = [];
+    DB::listen(function (QueryExecuted $query) use (&$maintenanceQueries): void {
+        $sql = strtolower($query->sql);
+
+        if (str_contains($sql, 'failed_jobs')
+            || str_contains($sql, 'page_urls')
+            || str_contains($sql, 'site_domains')
+            || (str_contains($sql, 'frontend_render_profiles') && ! str_contains($sql, 'where'))) {
+            $maintenanceQueries[] = $query->sql;
+        }
+    });
+
+    foreach (range(1, 2) as $attempt) {
+        $prepared = PrepareRenderProfileAction::run(...$arguments);
+
+        expect($prepared->getKey())->toBe($profile->getKey())
+            ->and($prepared->critical_css_artifact_id)->toBe($artifact->id)
+            ->and($prepared->critical_css_path)->toBe($path)
+            ->and($prepared->status)->toBe(OptimizationStatus::Generated->value);
+    }
+
+    expect($maintenanceQueries)->toBe([]);
+    Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
+});

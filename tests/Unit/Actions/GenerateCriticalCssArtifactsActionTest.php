@@ -10,7 +10,6 @@ use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
-use Capell\FrontendOptimizer\Support\CriticalCssFailureRedactor;
 use Illuminate\Support\Facades\Storage;
 
 it('generates missing critical css artifacts synchronously and verifies the output', function (): void {
@@ -30,11 +29,7 @@ it('generates missing critical css artifacts synchronously and verifies the outp
     };
     app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
 
-    $action = new GenerateCriticalCssArtifactsAction(
-        resolve(CriticalCssFailureRedactor::class),
-    );
-
-    $result = $action->handle(collect([$artifact]));
+    $result = GenerateCriticalCssArtifactsAction::run(collect([$artifact]));
 
     expect($result->selectedArtifacts)->toBe(1)
         ->and($result->generatedArtifacts)->toBe(1)
@@ -69,11 +64,7 @@ it('fails verification for missing and oversized generated files without regener
     };
     app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
 
-    $action = new GenerateCriticalCssArtifactsAction(
-        resolve(CriticalCssFailureRedactor::class),
-    );
-
-    $result = $action->handle(collect([$missingArtifact, $oversizedArtifact]), verifyOnly: true);
+    $result = GenerateCriticalCssArtifactsAction::run(collect([$missingArtifact, $oversizedArtifact]), verifyOnly: true);
 
     expect($result->selectedArtifacts)->toBe(2)
         ->and($result->generatedArtifacts)->toBe(0)
@@ -109,9 +100,7 @@ it('can force a fresh generation for a release canary even when an artifact is d
     };
     app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
 
-    $result = new GenerateCriticalCssArtifactsAction(
-        resolve(CriticalCssFailureRedactor::class),
-    )->handle(collect([$artifact]), force: true);
+    $result = GenerateCriticalCssArtifactsAction::run(collect([$artifact]), force: true);
 
     expect($generator->calls)->toBe(1)
         ->and($result->generatedArtifacts)->toBe(1)

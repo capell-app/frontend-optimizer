@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Support;
 
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Cache;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 use Throwable;
@@ -49,17 +50,9 @@ final class CriticalCssGeneratorRuntime
         $runtimeEnvironment = is_string($configuredBrowsersPath) && $configuredBrowsersPath !== ''
             ? ['PLAYWRIGHT_BROWSERS_PATH' => $configuredBrowsersPath]
             : null;
-        $nodeVersion = $this->processOutput([$resolvedNodeBinary, '--version']);
-        $browserExecutable = $this->processOutput([
-            $resolvedNodeBinary,
-            '-e',
-            "process.stdout.write(require('playwright').chromium.executablePath())",
-        ], dirname(__DIR__, 2), $runtimeEnvironment);
         $browsersManifestPath = $this->browsersManifestPath();
 
-        if ($nodeVersion === null
-            || $browserExecutable === null
-            || $browsersManifestPath === null) {
+        if ($browsersManifestPath === null) {
             return null;
         }
 
@@ -70,6 +63,14 @@ final class CriticalCssGeneratorRuntime
             return null;
         }
 
+        $runtime = $this->probeRuntime($resolvedNodeBinary, $browsersManifestFingerprint, $runtimeEnvironment);
+
+        if ($runtime === null) {
+            return null;
+        }
+
+        $browserExecutable = $runtime['browser_executable'];
+
         return [
             'browser_executable' => $this->normalizePath($browserExecutable),
             'browser_executable_exists' => $this->files->isFile($browserExecutable),
@@ -79,9 +80,84 @@ final class CriticalCssGeneratorRuntime
                 : null,
             'node_binary' => $configuredNodeBinary,
             'node_executable' => $this->normalizePath($resolvedNodeBinary),
-            'node_version' => $nodeVersion,
+            'node_version' => $runtime['node_version'],
             'script_sha256' => $scriptFingerprint,
         ];
+    }
+
+    /**
+     * Node and Playwright startup are build-tool work, even when a public render
+     * only needs to identify an existing CSS artifact. Reuse those probe results
+     * across requests, but derive the key from executable contents, not a stat
+     * timestamp that can miss an in-place upgrade within the same second.
+     *
+     * @param  array<string, string>|null  $environment
+     * @return array{node_version: string, browser_executable: string}|null
+     */
+    private function probeRuntime(string $nodeBinary, string $browsersManifestFingerprint, ?array $environment): ?array
+    {
+        $executableFingerprint = hash_file('xxh128', $nodeBinary);
+
+        if (! is_string($executableFingerprint)) {
+            return null;
+        }
+
+        $key = 'capell:critical-css:runtime-probe:v1:' . hash('sha256', json_encode([
+            'host' => gethostname(),
+            'directory' => dirname(__DIR__, 2),
+            'node' => $this->normalizePath($nodeBinary),
+            'executable' => $executableFingerprint,
+            'browsers_manifest' => $browsersManifestFingerprint,
+            'environment' => $environment,
+            'inherited_environment' => array_map(static fn (string $name): string|false => getenv($name), [
+                'PLAYWRIGHT_BROWSERS_PATH', 'HOME', 'USERPROFILE', 'XDG_CACHE_HOME', 'LOCALAPPDATA', 'INIT_CWD', 'NODE_OPTIONS',
+            ]),
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+
+        try {
+            $cached = Cache::get($key);
+        } catch (Throwable) {
+            // An unavailable cache must not make an installed generator unavailable.
+            return $this->runRuntimeProbes($nodeBinary, $environment);
+        }
+
+        if (is_array($cached)
+            && is_string($cached['node_version'] ?? null)
+            && $cached['node_version'] !== ''
+            && is_string($cached['browser_executable'] ?? null)
+            && $cached['browser_executable'] !== '') {
+            return ['node_version' => $cached['node_version'], 'browser_executable' => $cached['browser_executable']];
+        }
+
+        $runtime = $this->runRuntimeProbes($nodeBinary, $environment);
+
+        if ($runtime !== null) {
+            try {
+                Cache::put($key, $runtime, 3600);
+            } catch (Throwable) {
+                // The successfully probed identity remains valid without memoisation.
+            }
+        }
+
+        return $runtime;
+    }
+
+    /**
+     * @param  array<string, string>|null  $environment
+     * @return array{node_version: string, browser_executable: string}|null
+     */
+    private function runRuntimeProbes(string $nodeBinary, ?array $environment): ?array
+    {
+        $nodeVersion = $this->processOutput([$nodeBinary, '--version']);
+        $browserExecutable = $this->processOutput([
+            $nodeBinary,
+            '-e',
+            "process.stdout.write(require('playwright').chromium.executablePath())",
+        ], dirname(__DIR__, 2), $environment);
+
+        return $nodeVersion !== null && $browserExecutable !== null
+            ? ['node_version' => $nodeVersion, 'browser_executable' => $browserExecutable]
+            : null;
     }
 
     /**

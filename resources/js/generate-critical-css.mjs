@@ -293,7 +293,10 @@ const capture = async ({ target }) => {
             }
             delete headers.Host
 
-            const response = await route.fetch({ url: requestUrl.href, headers })
+            const response = await route.fetch({
+                url: requestUrl.href,
+                headers,
+            })
             await route.fulfill({ response })
 
             return

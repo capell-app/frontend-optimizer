@@ -177,12 +177,12 @@ final class ResolveCriticalCssCoverageAction
         $layouts = Layout::query()
             ->whereKey($candidates->pluck('layout_id')->filter(static fn (mixed $layoutId): bool => is_int($layoutId) || is_string($layoutId))->unique()->all())
             ->get()
-            ->keyBy(static fn (Layout $layout): int => $layout->id);
+            ->keyBy(static fn (Layout $layout): string => 'layout:' . $layout->id);
 
         /** @var Collection<int, CoverageCandidate> $candidates */
         $candidates = $candidates->map(function (array $candidate) use ($layouts): array {
             $layoutId = $candidate['layout_id'];
-            $layout = is_int($layoutId) || is_string($layoutId) ? $layouts->get($layoutId) : null;
+            $layout = is_int($layoutId) || is_string($layoutId) ? $layouts->get('layout:' . $layoutId) : null;
             $candidate['render_shape'] = $this->renderShape($candidate['pageable_type'], $layout);
 
             return $candidate;

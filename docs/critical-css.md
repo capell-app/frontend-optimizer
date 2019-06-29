@@ -38,6 +38,16 @@ an artifact is missing, is not generated, has no render profile, or exceeds the
 configured inline byte limit. This makes it suitable as a release gate while the
 normal queued path remains available for runtime content changes.
 
+Runtime identity checks reuse successful Node-version and Playwright-browser-path
+probes for one hour. Starting Node for every profile and artifact lookup adds
+build-tool work to public requests, even when the CSS already exists. The probe
+cache is scoped by host, package path, executable contents, browser manifest and
+path-related environment. Generator content and browser availability are still
+checked on every lookup, and the resulting artifact fingerprint is unchanged.
+Unavailable cache storage falls back to direct probes; failed probes are not
+retained. This cache contains tool identity only, never rendered HTML or visitor
+state.
+
 ## Fold And Viewports
 
 The configured viewports come from `FrontendOptimizerSettings::viewports`, falling back to `capell-frontend-optimizer.playwright.viewports`. The current defaults are:
@@ -83,6 +93,12 @@ to the replacement, the generated file and manifest to pass the deliverability v
 than the failed run, and coverage that fully contains every URL from the failed artifact. This prevents a pending,
 partial, or unselected replacement from hiding a real failed job from release health checks. The application-level
 reconciliation command can remove only records that satisfy the same evidence requirements.
+
+Successful generation reconciles these failures after validating the new artifact
+and invalidating its HTML cache. Public rendering only prepares and reuses the
+current artifact; it must not run this maintenance scan over every profile and
+public URL. Existing historical failures remain visible until successful
+generation or explicit reconciliation establishes that they can be removed.
 
 Generated critical CSS is also retained when the deferred full stylesheet itself fails to load. Critical-eligible links carry Core's stylesheet-recovery metadata and load `/vendor/capell-frontend/stylesheet-recovery.js` before the stylesheet. The runtime:
 

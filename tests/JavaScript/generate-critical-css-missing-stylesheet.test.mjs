@@ -73,9 +73,7 @@ test('fails closed when an expected eligible stylesheet is absent from the rende
             },
         )
 
-        const observations = JSON.parse(
-            await readFile(observationPath, 'utf8'),
-        )
+        const observations = JSON.parse(await readFile(observationPath, 'utf8'))
 
         assert.equal(observations.length, 1)
         assert.equal(observations[0].action, 'continue')
@@ -149,9 +147,7 @@ test('sends the cache bypass secret only to the private origin request', async (
             },
         )
 
-        const observations = JSON.parse(
-            await readFile(observationPath, 'utf8'),
-        )
+        const observations = JSON.parse(await readFile(observationPath, 'utf8'))
         const privateRequest = observations[0]
 
         assert.equal(observations.length, 1)
