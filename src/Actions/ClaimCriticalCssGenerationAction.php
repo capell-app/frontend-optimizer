@@ -7,6 +7,7 @@ namespace Capell\FrontendOptimizer\Actions;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CriticalCssGenerationPause;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -26,7 +27,8 @@ final class ClaimCriticalCssGenerationAction
     {
         if (! $this->criticalCssSettings->automaticGenerationEnabled()
             || $this->criticalCssSettings->profileDisablesCriticalCss($profile->signature)
-            || $this->criticalCssSettings->generationRunsOnSyncQueue()) {
+            || $this->criticalCssSettings->generationRunsOnSyncQueue()
+            || resolve(CriticalCssGenerationPause::class)->isPaused()) {
             return false;
         }
 

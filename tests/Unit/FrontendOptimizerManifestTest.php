@@ -8,7 +8,9 @@ use Capell\Core\Contracts\Extensions\RegistersExtensionSetting;
 use Capell\Core\Contracts\Extensions\RunsExtensionMigration;
 use Capell\Core\Contracts\Extensions\RunsScheduledExtensionJob;
 use Capell\FrontendOptimizer\Console\Commands\GenerateCriticalCssArtifactsCommand;
+use Capell\FrontendOptimizer\Console\Commands\PauseCriticalCssGenerationCommand;
 use Capell\FrontendOptimizer\Console\Commands\PruneRenderProfilesCommand;
+use Capell\FrontendOptimizer\Console\Commands\ResumeCriticalCssGenerationCommand;
 use Capell\FrontendOptimizer\Console\Commands\StatusCriticalCssArtifactsCommand;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExtender;
@@ -164,12 +166,16 @@ it('declares shipped admin configurator and operational contribution metadata', 
             'class' => FrontendOptimizerConsoleCommandsContribution::class,
             'commands' => [
                 'capell:frontend-optimizer:generate-critical-css',
+                'capell:frontend-optimizer:pause-generation',
                 'capell:frontend-optimizer:prune-profiles',
+                'capell:frontend-optimizer:resume-generation',
                 'capell:frontend-optimizer:status',
             ],
             'commandClasses' => [
                 GenerateCriticalCssArtifactsCommand::class,
+                PauseCriticalCssGenerationCommand::class,
                 PruneRenderProfilesCommand::class,
+                ResumeCriticalCssGenerationCommand::class,
                 StatusCriticalCssArtifactsCommand::class,
             ],
         ])
@@ -212,6 +218,8 @@ it('declares shipped admin configurator and operational contribution metadata', 
                 '2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts',
             ],
         ])
+        ->and(data_get($manifest, 'commands.pauseGeneration'))->toBe('capell:frontend-optimizer:pause-generation')
+        ->and(data_get($manifest, 'commands.resumeGeneration'))->toBe('capell:frontend-optimizer:resume-generation')
         ->and(data_get($manifest, 'contributionTraceability.deferredContributions'))->toBe([])
         ->and(class_implements(FrontendOptimizerConfiguratorContribution::class))->toContain(ExtensionContribution::class)
         ->and(class_implements(FrontendOptimizerModelsContribution::class))->toContain(ExtensionContribution::class)

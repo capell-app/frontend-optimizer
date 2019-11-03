@@ -3,6 +3,14 @@
 declare(strict_types=1);
 
 return [
+    'generation_pause' => [
+        'invalid_options' => 'Provide --seconds between 1 and 86400 and a non-empty --token.',
+        'not_acquired' => 'Could not acquire the generation pause; another owner may already hold it.',
+        'paused' => 'Queued critical CSS generation paused for :seconds seconds.',
+        'token_required' => 'Provide a non-empty --token.',
+        'resumed' => 'Queued critical CSS generation resumed.',
+        'unchanged' => 'No generation pause owned by this token; nothing changed.',
+    ],
     'status' => [
         'column_check' => 'Check',
         'column_result' => 'Result',

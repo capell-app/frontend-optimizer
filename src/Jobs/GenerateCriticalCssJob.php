@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Jobs;
 
+use Capell\FrontendOptimizer\Actions\DeferCriticalCssGenerationAction;
 use Capell\FrontendOptimizer\Actions\GenerateCriticalCssAction;
 use Capell\FrontendOptimizer\Actions\ReclassifySupersededCriticalCssGenerationAction;
 use Capell\FrontendOptimizer\Actions\RecordCriticalCssGenerationFailureAction;
@@ -12,6 +13,7 @@ use Capell\FrontendOptimizer\Exceptions\UnreachableCriticalCssTargetException;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CriticalCssFailureRedactor;
+use Capell\FrontendOptimizer\Support\CriticalCssGenerationPause;
 use Capell\FrontendOptimizer\Support\CriticalCssReleaseFence;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -87,6 +89,12 @@ class GenerateCriticalCssJob implements ShouldQueue
             $artifact->status,
             $artifact->signature,
         )->state->isDeliverable()) {
+            return;
+        }
+
+        if (resolve(CriticalCssGenerationPause::class)->isPaused()) {
+            DeferCriticalCssGenerationAction::run($this, $artifact);
+
             return;
         }
 

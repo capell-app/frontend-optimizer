@@ -38,6 +38,40 @@ an artifact is missing, is not generated, has no render profile, or exceeds the
 configured inline byte limit. This makes it suitable as a release gate while the
 normal queued path remains available for runtime content changes.
 
+Deployments can pause queued generation before draining existing captures and
+running a synchronous canary:
+
+```bash
+php artisan capell:frontend-optimizer:pause-generation --seconds=900 --token=<deploy-token>
+# Drain existing captures, then run the synchronous canary.
+php artisan capell:frontend-optimizer:resume-generation --token=<deploy-token>
+```
+
+Both options are required when pausing: `--seconds` must be an integer from 1
+to 86400 and `--token` must be non-empty. The owner token is stored with that TTL
+in Laravel's configured default cache store. Deploy commands and queue workers
+must share the cache store and prefix across releases. The same token can renew
+its pause; a different owner cannot replace it. Resume requires `--token` and
+only removes a matching pause; an expired, absent or differently owned pause is
+a successful no-op. Always resume in the deployment's cleanup path; expiry
+recovers automatically if that cleanup never runs.
+
+While paused, public traffic and repair commands cannot claim new queued work.
+Existing compatible jobs retain their claim and dispatch a fresh job on the same
+connection and queue with a 15-second delay. Pausing consumes neither queue
+failure attempts nor artifact generation attempts; earlier capture failures
+still count. Claims are refreshed while waiting, and the existing release fences
+and artifact locks still apply. Work for a superseded release or an already
+deliverable artifact is discarded normally. New claims resume on subsequent
+traffic or repair after the pause ends, and deferred jobs run on their next
+scheduled delivery.
+
+The pause does not cancel captures that have already started, so acquire it
+before draining active work. It gates the queue path only: direct
+`GenerateCriticalCssAction` calls, including the host App's
+`capell:marketing-performance:warm --require-fresh-generation` canary, still
+generate while the pause is active.
+
 Runtime identity checks reuse successful Node-version and Playwright-browser-path
 probes for one hour. Starting Node for every profile and artifact lookup adds
 build-tool work to public requests, even when the CSS already exists. The probe

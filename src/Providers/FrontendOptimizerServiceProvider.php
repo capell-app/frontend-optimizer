@@ -21,7 +21,9 @@ use Capell\Frontend\Events\FrontendContextResolved;
 use Capell\Frontend\Support\Cache\CacheInvalidationRegistry;
 use Capell\FrontendOptimizer\Actions\RenderProfileAssetsAction;
 use Capell\FrontendOptimizer\Console\Commands\GenerateCriticalCssArtifactsCommand;
+use Capell\FrontendOptimizer\Console\Commands\PauseCriticalCssGenerationCommand;
 use Capell\FrontendOptimizer\Console\Commands\PruneRenderProfilesCommand;
+use Capell\FrontendOptimizer\Console\Commands\ResumeCriticalCssGenerationCommand;
 use Capell\FrontendOptimizer\Console\Commands\StatusCriticalCssArtifactsCommand;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
@@ -59,7 +61,9 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
             ->hasConfigFile('capell-frontend-optimizer')
             ->hasTranslations()
             ->hasCommand(GenerateCriticalCssArtifactsCommand::class)
+            ->hasCommand(PauseCriticalCssGenerationCommand::class)
             ->hasCommand(PruneRenderProfilesCommand::class)
+            ->hasCommand(ResumeCriticalCssGenerationCommand::class)
             ->hasCommand(StatusCriticalCssArtifactsCommand::class)
             ->hasMigrations([
                 '2026_05_10_190851_01_create_frontend_optimizer_tables',

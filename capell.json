@@ -64,12 +64,16 @@
             "class": "Capell\\FrontendOptimizer\\Manifest\\FrontendOptimizerConsoleCommandsContribution",
             "commands": [
                 "capell:frontend-optimizer:generate-critical-css",
+                "capell:frontend-optimizer:pause-generation",
                 "capell:frontend-optimizer:prune-profiles",
+                "capell:frontend-optimizer:resume-generation",
                 "capell:frontend-optimizer:status"
             ],
             "commandClasses": [
                 "Capell\\FrontendOptimizer\\Console\\Commands\\GenerateCriticalCssArtifactsCommand",
+                "Capell\\FrontendOptimizer\\Console\\Commands\\PauseCriticalCssGenerationCommand",
                 "Capell\\FrontendOptimizer\\Console\\Commands\\PruneRenderProfilesCommand",
+                "Capell\\FrontendOptimizer\\Console\\Commands\\ResumeCriticalCssGenerationCommand",
                 "Capell\\FrontendOptimizer\\Console\\Commands\\StatusCriticalCssArtifactsCommand"
             ]
         },
@@ -128,7 +132,9 @@
         "demo": null,
         "doctor": "capell:frontend-optimizer:status",
         "prune": "capell:frontend-optimizer:prune-profiles",
-        "generateCriticalCss": "capell:frontend-optimizer:generate-critical-css"
+        "generateCriticalCss": "capell:frontend-optimizer:generate-critical-css",
+        "pauseGeneration": "capell:frontend-optimizer:pause-generation",
+        "resumeGeneration": "capell:frontend-optimizer:resume-generation"
     },
     "settings": [
         "Capell\\FrontendOptimizer\\Settings\\FrontendOptimizerSettings"
