@@ -5,6 +5,7 @@
     "license": "proprietary",
     "require": {
         "php": "^8.3",
+        "capell-app/admin": "^4.0 || 4.x-dev",
         "capell-app/core": "^4.0",
         "capell-app/frontend": "^4.0",
         "lorisleiva/laravel-actions": "^2.8",
@@ -32,5 +33,24 @@
     "config": {
         "sort-packages": true
     },
-    "prefer-stable": true
+    "prefer-stable": true,
+    "homepage": "https://github.com/capell-app/frontend-optimizer",
+    "keywords": [
+        "capell",
+        "cms",
+        "laravel",
+        "performance",
+        "frontend"
+    ],
+    "authors": [
+        {
+            "name": "Capell Team",
+            "email": "team@capell.app",
+            "role": "Developer"
+        }
+    ],
+    "support": {
+        "source": "https://github.com/capell-app/capell-packages",
+        "docs": "https://docs.capell.app/packages/frontend-optimizer"
+    }
 }
