@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Capell\Core\Models\Language;
 use Capell\Core\Models\Layout;
+use Capell\Core\Models\Page;
 use Capell\Core\Models\Site;
 use Capell\Core\Models\Theme;
 use Capell\Frontend\Data\FrontendAssetContextData;
@@ -14,6 +15,7 @@ use Capell\Frontend\Enums\RenderingStrategyEnum;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CapellFrontendAssetManifestRenderer;
+use Capell\FrontendOptimizer\Tests\Fixtures\HintedFrontendAssetRequirementData;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 
@@ -33,6 +35,12 @@ it('converts a Capell manifest into a layout scoped optimizer profile', function
     $assets = $profile->signature['assets'];
     $runtimeAsset = collect($assets)->firstWhere('handle', 'foundation-theme:runtime');
     $firstAsset = $assets[0];
+    $signature = $profile->signature;
+    throw_unless(is_array($signature), RuntimeException::class, 'Expected render profile signature.');
+    $signatureContext = $signature['context'] ?? null;
+    throw_unless(is_array($signatureContext), RuntimeException::class, 'Expected render profile context signature.');
+    $signaturePage = $signatureContext['page'] ?? null;
+    throw_unless(is_array($signaturePage), RuntimeException::class, 'Expected render profile page signature.');
 
     expect($firstAsset)->toHaveKeys(['critical_eligible', 'loading_strategy', 'slot']);
     expect($runtimeAsset)->not->toBeNull();
@@ -49,6 +57,8 @@ it('converts a Capell manifest into a layout scoped optimizer profile', function
         ->not->toContain('capell-app/foundation-theme')
         ->and($profile->scope)->toBe('layout')
         ->and($profile->label)->toBe($context->layout?->key . ' / ' . $context->theme?->key)
+        ->and($signaturePage['id'])->toBe($context->page?->getKey())
+        ->and($signaturePage['type'])->toBe($context->page?->getMorphClass())
         ->and($firstAsset['handle'])->toBe('foundation-theme:css')
         ->and($firstAsset['critical_eligible'])->toBeTrue()
         ->and($firstAsset['loading_strategy'])->toBe('deferred')
@@ -85,6 +95,118 @@ it('inlines generated critical css and defers the full Foundation stylesheet', f
         ->not->toContain('signed');
 });
 
+it('uses manifest optimizer hints for critical eligibility and javascript loading', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('capell-frontend.asset_build_tool', 'public');
+    config()->set('queue.default', 'database');
+
+    $context = optimizerRendererContext();
+    $manifest = new FrontendAssetManifestData(
+        css: [
+            new HintedFrontendAssetRequirementData(
+                handle: 'theme-commerce:css',
+                kind: FrontendAssetRequirementData::KIND_CSS,
+                source: 'vendor/theme-commerce/frontend.css',
+                criticalEligible: true,
+                frontendOptimizerLoadingStrategy: 'deferred',
+                packageName: 'capell-app/theme-commerce',
+            ),
+        ],
+        js: [
+            new HintedFrontendAssetRequirementData(
+                handle: 'theme-commerce:runtime',
+                kind: FrontendAssetRequirementData::KIND_JS,
+                source: 'vendor/theme-commerce/runtime.js',
+                frontendOptimizerLoadingStrategy: 'idle',
+                packageName: 'capell-app/theme-commerce',
+            ),
+        ],
+        inline: [],
+        preloads: [],
+        runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
+    );
+
+    $html = resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context)->toHtml();
+
+    $profile = FrontendRenderProfile::query()->sole();
+    /** @var list<array{handle: string, critical_eligible?: bool, loading_strategy?: string, package_name?: string}> $assets */
+    $assets = $profile->signature['assets'];
+    $stylesheet = collect($assets)->firstWhere('handle', 'theme-commerce:css');
+    $runtime = collect($assets)->firstWhere('handle', 'theme-commerce:runtime');
+
+    expect($stylesheet)
+        ->toBeArray()
+        ->and($stylesheet['critical_eligible'] ?? null)->toBeTrue()
+        ->and($stylesheet['loading_strategy'] ?? null)->toBe('deferred')
+        ->and($stylesheet['package_name'] ?? null)->toBe('capell-app/theme-commerce')
+        ->and($runtime)->toBeArray()
+        ->and($runtime['loading_strategy'] ?? null)->toBe('idle')
+        ->and($runtime['package_name'] ?? null)->toBe('capell-app/theme-commerce')
+        ->and($html)->toContain('requestIdleCallback');
+
+    Bus::assertDispatched(GenerateCriticalCssJob::class);
+});
+
+it('renders manifest preload resource hints through the optimizer profile', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('capell-frontend.asset_build_tool', 'public');
+    config()->set('queue.default', 'database');
+
+    $context = optimizerRendererContext();
+    $manifest = new FrontendAssetManifestData(
+        css: [
+            new FrontendAssetRequirementData(
+                handle: 'foundation-theme:css',
+                kind: FrontendAssetRequirementData::KIND_CSS,
+                source: 'resources/css/capell/frontend.css',
+                buildPath: 'build',
+            ),
+        ],
+        js: [],
+        inline: [],
+        preloads: [
+            new HintedFrontendAssetRequirementData(
+                handle: 'font:inter',
+                kind: FrontendAssetRequirementData::KIND_PRELOAD,
+                source: 'vendor/fonts/inter.woff2',
+                resourceAs: 'font',
+                resourceType: 'font/woff2',
+                crossorigin: 'anonymous',
+            ),
+            new HintedFrontendAssetRequirementData(
+                handle: 'hero:image',
+                kind: FrontendAssetRequirementData::KIND_PRELOAD,
+                source: 'images/hero.webp',
+                fetchpriority: 'high',
+            ),
+        ],
+        runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
+    );
+
+    $html = resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context)->toHtml();
+    $profile = FrontendRenderProfile::query()->sole();
+
+    expect($profile->signature['resource_hints'])->toBe([
+        [
+            'as' => 'font',
+            'crossorigin' => 'anonymous',
+            'href' => 'http://localhost/vendor/fonts/inter.woff2',
+            'rel' => 'preload',
+            'type' => 'font/woff2',
+        ],
+        [
+            'as' => 'image',
+            'fetchpriority' => 'high',
+            'href' => 'http://localhost/images/hero.webp',
+            'rel' => 'preload',
+        ],
+    ])
+        ->and($html)->toContain('<link rel="preload" href="http://localhost/vendor/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="anonymous">')
+        ->and($html)->toContain('<link rel="preload" href="http://localhost/images/hero.webp" as="image" fetchpriority="high">');
+});
+
 it('reuses the profile hash for equivalent layout and theme asset graphs', function (): void {
     Storage::fake('local');
     Bus::fake();
@@ -111,9 +233,10 @@ function optimizerRendererContext(): FrontendAssetContextData
     $theme = Theme::factory()->create(['key' => 'default']);
     $site = Site::factory()->language($language)->theme($theme)->create();
     $layout = Layout::factory()->site($site)->create(['key' => 'standard']);
+    $page = Page::factory()->site($site)->layout($layout)->create();
 
     return new FrontendAssetContextData(
-        page: null,
+        page: $page,
         site: $site,
         language: $language,
         layout: $layout,

@@ -7,7 +7,6 @@ Use it when a site needs deterministic asset delivery per layout, widget set, si
 ## What It Adds
 
 - `@frontendOptimizerAssets(...)` for rendering the resolved asset profile.
-- Layout and widget asset registries for package-owned frontend assets.
 - Critical CSS generation through `CriticalCssGenerator`, backed by Playwright by default.
 - Extension settings for viewports, fold depth, generation behavior, and inline-size limits.
 - A page type opt-out for pages that should not run above-the-fold CSS generation.
@@ -41,12 +40,15 @@ Install the core baseline plus `capell-app/frontend-optimizer`, run migrations t
 
 The package needs screenshot coverage for asset output, not for admin navigation. Captures should include the public page and enough response/source inspection to prove the expected profile assets were emitted.
 
+The screenshot runner contract is defined in [screenshots.json](screenshots.json). The two required captures and their dark-mode variants are committed under `docs/screenshots/`, but they are not promoted in `capell.json` marketplace media until they show optimizer-specific profile asset and critical CSS output.
+
 ## Known Risks
 
 - Empty screenshots are likely unless the demo theme calls the directive.
 - Playwright-backed critical CSS generation depends on the host runtime and browser availability.
 - Asset profile keys vary by render context; demo data should state the site, locale, layout, and theme used for capture.
 - Critical CSS generation should use a representative public URL for the profile; using an unusual page for a shared layout can produce a less useful above-the-fold subset.
+- Critical CSS generation completion invalidates through the frontend cache registry without importing HTML Cache internals. The invalidation is intentionally broad today because render profiles do not record exact cached URL coverage.
 
 ## Related Guides
 

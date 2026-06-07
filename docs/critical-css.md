@@ -69,6 +69,12 @@ If any check fails, the renderer keeps normal asset tags and omits `data-critica
 
 When generated critical CSS is inlined, the renderer also prepends a tiny stability reset for browser-default body margin. This prevents the deferred full stylesheet from moving the whole page after first paint if the generated critical CSS does not include the reset rule.
 
+## HTML Cache Invalidation
+
+Critical CSS generation updates the render profile after the public page has already rendered at least once. If HTML Cache stores that first response, the cached page must be invalidated so it can pick up the generated inline CSS.
+
+Frontend Optimizer registers `FrontendRenderProfile` as a frontend cache invalidation dependency and calls the package-neutral `CacheInvalidationRegistry` after successful critical CSS generation. Because profiles do not yet store exact cached URL coverage, generation completion currently flushes the frontend cache tag rather than targeting individual pages. The package does not import `capell-app/html-cache` internals.
+
 ## Page Type Opt-Out
 
 Some page types are not worth optimizing. The package adds a page type setting:
@@ -79,22 +85,23 @@ meta.frontend_optimizer.disable_critical_css
 
 When this value is `true`, pages using that page type do not queue generation and do not inline generated critical CSS. The normal profile asset output still renders.
 
+The opt-out flag is captured when the frontend context is resolved. If the page model already has its `blueprint` relation hydrated, the listener reuses that relation; otherwise it loads the relation once and stores the boolean under `frontend_optimizer.disable_critical_css` in the frontend context for later render-profile checks.
+
 ## Settings
 
 The extension settings page is backed by `FrontendOptimizerSettings` and `FrontendOptimizerSettingsSchema`.
 
-| Setting                                       | Purpose                                                                     |
-| --------------------------------------------- | --------------------------------------------------------------------------- |
-| `frontend_optimizer.enable_critical_css`      | Enables inline generated CSS.                                               |
-| `frontend_optimizer.automatic_generation`     | Queues generation when a profile is missing CSS.                            |
-| `frontend_optimizer.profile_scope`            | Default optimization scope.                                                 |
-| `frontend_optimizer.viewports`                | Viewport width/height pairs for extraction.                                 |
-| `frontend_optimizer.fold_multiplier`          | Multiplies viewport height for fold detection.                              |
-| `frontend_optimizer.extra_fold_pixels`        | Adds a fixed buffer below the fold.                                         |
-| `frontend_optimizer.playwright_wait_strategy` | Browser wait strategy: `load`, `domcontentloaded`, or `networkidle`.        |
-| `frontend_optimizer.playwright_timeout`       | Process timeout in seconds.                                                 |
-| `frontend_optimizer.max_inline_css_bytes`     | Maximum generated CSS size allowed for inline output.                       |
-| `frontend_optimizer.debug_query_support`      | Allows non-production debug query support for isolated critical CSS checks. |
+| Setting                                       | Purpose                                                              |
+| --------------------------------------------- | -------------------------------------------------------------------- |
+| `frontend_optimizer.enable_critical_css`      | Enables inline generated CSS.                                        |
+| `frontend_optimizer.automatic_generation`     | Queues generation when a profile is missing CSS.                     |
+| `frontend_optimizer.profile_scope`            | Default optimization scope.                                          |
+| `frontend_optimizer.viewports`                | Viewport width/height pairs for extraction.                          |
+| `frontend_optimizer.fold_multiplier`          | Multiplies viewport height for fold detection.                       |
+| `frontend_optimizer.extra_fold_pixels`        | Adds a fixed buffer below the fold.                                  |
+| `frontend_optimizer.playwright_wait_strategy` | Browser wait strategy: `load`, `domcontentloaded`, or `networkidle`. |
+| `frontend_optimizer.playwright_timeout`       | Process timeout in seconds.                                          |
+| `frontend_optimizer.max_inline_css_bytes`     | Maximum generated CSS size allowed for inline output.                |
 
 The Node binary still comes from config and can be overridden with `CAPELL_FRONTEND_OPTIMIZER_NODE`.
 
