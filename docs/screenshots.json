@@ -12,6 +12,8 @@
             "surface": "frontend",
             "targetType": "frontend-url",
             "target": null,
+            "url": "/screenshot-fixtures/frontend-optimizer/frontend-optimizer-profile-assets",
+            "waitFor": ".frontend-optimizer-profile-assets",
             "required": true,
             "notes": "Capture a public page whose theme calls @frontendOptimizerAssets(...) and verify the emitted CSS and JavaScript tags match the seeded render profile.",
             "useCase": "A developer verifies a render profile emits the expected CSS and JavaScript assets.",
