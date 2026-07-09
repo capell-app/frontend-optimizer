@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Support;
 
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Enums\PlaywrightWaitStrategy;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Illuminate\Support\Arr;
 use Throwable;
@@ -75,7 +76,7 @@ final class CriticalCssSettings
     {
         $strategy = (string) $this->setting('playwright_wait_strategy', 'networkidle');
 
-        return in_array($strategy, ['load', 'domcontentloaded', 'networkidle'], true) ? $strategy : 'networkidle';
+        return PlaywrightWaitStrategy::tryFrom($strategy)?->value ?? PlaywrightWaitStrategy::NetworkIdle->value;
     }
 
     public function playwrightTimeout(): int

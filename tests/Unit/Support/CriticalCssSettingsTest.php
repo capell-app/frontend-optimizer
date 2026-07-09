@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Enums\PlaywrightWaitStrategy;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 
@@ -40,6 +41,12 @@ it('normalizes critical css settings from persisted settings values', function (
         ->and($settings->playwrightWaitStrategy())->toBe('networkidle')
         ->and($settings->playwrightTimeout())->toBe(1)
         ->and($settings->maxInlineCssBytes())->toBe(1);
+});
+
+it('labels supported playwright wait strategies from an enum', function (): void {
+    expect(PlaywrightWaitStrategy::Load->getLabel())->toBe(__('capell-frontend-optimizer::settings.playwright_wait_strategy_load'))
+        ->and(PlaywrightWaitStrategy::DomContentLoaded->getLabel())->toBe(__('capell-frontend-optimizer::settings.playwright_wait_strategy_domcontentloaded'))
+        ->and(PlaywrightWaitStrategy::NetworkIdle->getLabel())->toBe(__('capell-frontend-optimizer::settings.playwright_wait_strategy_networkidle'));
 });
 
 it('falls back to config values when settings cannot be resolved', function (): void {
