@@ -7,6 +7,7 @@ namespace Capell\FrontendOptimizer\Filament\Settings;
 use Capell\Admin\Filament\Contracts\HasSchema;
 use Capell\Admin\Filament\Support\HelperText;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Enums\PlaywrightWaitStrategy;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\TextInput;
@@ -57,11 +58,7 @@ final class FrontendOptimizerSettingsSchema implements HasSchema
                         ->minValue(0),
                     Select::make('playwright_wait_strategy')
                         ->label(__('capell-frontend-optimizer::settings.playwright_wait_strategy'))
-                        ->options([
-                            'load' => 'load',
-                            'domcontentloaded' => 'domcontentloaded',
-                            'networkidle' => 'networkidle',
-                        ]),
+                        ->options(PlaywrightWaitStrategy::class),
                     TextInput::make('playwright_timeout')
                         ->label(__('capell-frontend-optimizer::settings.playwright_timeout'))
                         ->integer()
