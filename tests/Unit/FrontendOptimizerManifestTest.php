@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Capell\Core\Contracts\Extensions\ChecksExtensionHealth;
 use Capell\Core\Contracts\Extensions\ExtensionContribution;
 use Capell\Core\Contracts\Extensions\RegistersExtensionSetting;
+use Capell\Core\Contracts\Extensions\RunsScheduledExtensionJob;
 use Capell\FrontendOptimizer\Console\Commands\PruneRenderProfilesCommand;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
 use Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck;
@@ -12,6 +13,7 @@ use Capell\FrontendOptimizer\Manifest\FrontendOptimizerConfiguratorContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerConsoleCommandsContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerHealthContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerModelsContribution;
+use Capell\FrontendOptimizer\Manifest\FrontendOptimizerRetentionScheduleContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerSettingsContribution;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
@@ -121,6 +123,12 @@ it('declares shipped admin configurator and operational contribution metadata', 
             ],
         ])
         ->and($contributes)->toContain([
+            'type' => 'scheduled-job',
+            'class' => FrontendOptimizerRetentionScheduleContribution::class,
+            'command' => 'capell:frontend-optimizer:prune-profiles',
+            'frequency' => 'daily',
+        ])
+        ->and($contributes)->toContain([
             'type' => 'setting',
             'class' => FrontendOptimizerSettingsContribution::class,
             'settingsClass' => FrontendOptimizerSettings::class,
@@ -135,6 +143,7 @@ it('declares shipped admin configurator and operational contribution metadata', 
         ->and(class_implements(FrontendOptimizerConfiguratorContribution::class))->toContain(ExtensionContribution::class)
         ->and(class_implements(FrontendOptimizerModelsContribution::class))->toContain(ExtensionContribution::class)
         ->and(class_implements(FrontendOptimizerConsoleCommandsContribution::class))->toContain(ExtensionContribution::class)
+        ->and(class_implements(FrontendOptimizerRetentionScheduleContribution::class))->toContain(RunsScheduledExtensionJob::class)
         ->and(class_implements(FrontendOptimizerSettingsContribution::class))->toContain(RegistersExtensionSetting::class)
         ->and(class_implements(FrontendOptimizerHealthContribution::class))->toContain(ChecksExtensionHealth::class);
 });

@@ -58,6 +58,12 @@
             ]
         },
         {
+            "type": "scheduled-job",
+            "class": "Capell\\FrontendOptimizer\\Manifest\\FrontendOptimizerRetentionScheduleContribution",
+            "command": "capell:frontend-optimizer:prune-profiles",
+            "frequency": "daily"
+        },
+        {
             "type": "setting",
             "class": "Capell\\FrontendOptimizer\\Manifest\\FrontendOptimizerSettingsContribution",
             "settingsClass": "Capell\\FrontendOptimizer\\Settings\\FrontendOptimizerSettings",
