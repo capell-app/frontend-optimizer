@@ -72,7 +72,10 @@
     "database": {
         "migrations": true,
         "settings": true,
-        "requiredTables": []
+        "requiredTables": [
+            "frontend_render_profiles",
+            "frontend_optimization_runs"
+        ]
     },
     "commands": {
         "install": null,
