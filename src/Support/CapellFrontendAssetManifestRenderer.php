@@ -52,7 +52,7 @@ final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifest
                 label: $this->profileLabel($context),
             );
 
-            return RenderProfileAssetsAction::run($profile->hash);
+            return RenderProfileAssetsAction::run($profile);
         } catch (Throwable) {
             return $this->fallbackRenderer->render($manifest, $context);
         }
