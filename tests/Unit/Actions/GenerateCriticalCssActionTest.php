@@ -87,6 +87,35 @@ it('records critical css generation runs for successful and failed profile updat
         ->and($cacheInvalidator->invalidatedProfileHashes)->toBe(['profile-success']);
 });
 
+it('redacts browser failure URLs and credentials before persisting a run message', function (): void {
+    $profile = FrontendRenderProfile::query()->create([
+        'hash' => 'profile-redacted-failure',
+        'scope' => OptimizationScope::Layout->value,
+        'label' => 'Broken',
+        'signature' => ['assets' => []],
+        'status' => OptimizationStatus::Pending->value,
+    ]);
+    $generator = new class implements CriticalCssGenerator
+    {
+        public function generate(FrontendRenderProfile $profile, string $url): string
+        {
+            unset($profile, $url);
+
+            throw new RuntimeException('Failed https://example.test/path?token=secret-token authorization=BearerSecret');
+        }
+    };
+
+    expect(fn (): string => (new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction))->handle($profile, 'https://example.test/broken'))
+        ->toThrow(RuntimeException::class);
+
+    $message = $profile->runs()->sole()->message;
+
+    expect($message)->toContain('[redacted-url]')
+        ->and($message)->toContain('authorization=[redacted]')
+        ->and($message)->not->toContain('secret-token')
+        ->and($message)->not->toContain('BearerSecret');
+});
+
 it('does not rerun a critical css job for a profile that already has generated css', function (): void {
     Storage::fake('local');
     Storage::disk('local')->put('capell/frontend-optimizer/critical-css/profile-generated.css', 'body{color:#111}');

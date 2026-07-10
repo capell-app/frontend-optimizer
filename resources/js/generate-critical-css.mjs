@@ -47,14 +47,36 @@ const maxInlineCssBytes =
     payload.max_inline_css_bytes > 0
         ? payload.max_inline_css_bytes
         : null
+const targetUrl = new URL(payload.url)
+const targetHost =
+    typeof payload.target_host === 'string' ? payload.target_host : ''
+const targetAddress =
+    typeof payload.target_address === 'string' ? payload.target_address : ''
 
-const browser = await chromium.launch()
+if (targetHost === '' || targetAddress === '') {
+    throw new Error('Missing validated critical CSS generation target.')
+}
+
+const browser = await chromium.launch({
+    args: [`--host-resolver-rules=MAP ${targetHost} ${targetAddress}`],
+})
 const criticalRules = new Set()
 
 try {
     for (const viewport of viewports) {
         const page = await browser.newPage({ viewport })
-        await page.goto(payload.url, { waitUntil: waitStrategy })
+        await page.route('**/*', async (route) => {
+            const requestUrl = new URL(route.request().url())
+
+            if (requestUrl.origin !== targetUrl.origin) {
+                await route.abort()
+
+                return
+            }
+
+            await route.continue()
+        })
+        await page.goto(targetUrl.toString(), { waitUntil: waitStrategy })
 
         const rules = await page.evaluate(
             (options) => {
