@@ -72,7 +72,7 @@
     "database": {
         "migrations": true,
         "settings": true,
-        "requiredTables": []
+        "requiredTables": ["frontend_render_profiles", "frontend_optimization_runs"]
     },
     "commands": {
         "install": null,
@@ -104,9 +104,9 @@
             "throttledRoutes": []
         },
         "sensitiveData": {
-            "encryptedFields": [],
+            "encryptedFields": ["frontend_optimization_runs.message", "queue.generate_critical_css.url"],
             "hashedTokenFields": ["frontend_render_profiles.hash"],
-            "redactedOutputClasses": [],
+            "redactedOutputClasses": ["Capell\\FrontendOptimizer\\Support\\CriticalCssFailureRedactor"],
             "plaintextJustifications": []
         },
         "publicOutput": {
@@ -116,9 +116,9 @@
             "forbidPublicBladeQueries": true
         },
         "externalHttpClients": {
-            "requiresTimeouts": false,
-            "requiresSecretRedaction": false,
-            "clients": []
+            "requiresTimeouts": true,
+            "requiresSecretRedaction": true,
+            "clients": ["Capell\\FrontendOptimizer\\Support\\PlaywrightCriticalCssGenerator"]
         },
         "adminSurface": {
             "authorization": "panel-auth",

@@ -8,6 +8,7 @@ use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CriticalCssFailureRedactor;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
 
@@ -18,6 +19,7 @@ class GenerateCriticalCssAction
     public function __construct(
         private readonly CriticalCssGenerator $generator,
         private readonly InvalidateGeneratedCriticalCssCacheAction $invalidateGeneratedCriticalCssCache,
+        private readonly ?CriticalCssFailureRedactor $failureRedactor = null,
     ) {}
 
     public function handle(FrontendRenderProfile $profile, string $url): string
@@ -47,7 +49,7 @@ class GenerateCriticalCssAction
                 'status' => OptimizationStatus::Failed->value,
             ])->save();
 
-            $this->finishRun($run, OptimizationStatus::Failed, $throwable->getMessage());
+            $this->finishRun($run, OptimizationStatus::Failed, ($this->failureRedactor ?? new CriticalCssFailureRedactor)->redact($throwable->getMessage()));
 
             throw $throwable;
         }

@@ -9,7 +9,9 @@ use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 it('records critical css generation runs for successful and failed profile updates', function (): void {
@@ -121,4 +123,35 @@ it('serializes critical css jobs by render profile', function (): void {
 
     expect($middleware)->toHaveCount(1)
         ->and($middleware[0])->toBeInstanceOf(WithoutOverlapping::class);
+});
+
+it('redacts provider failures before encrypted persistence and queue serialization', function (): void {
+    $profile = FrontendRenderProfile::query()->create([
+        'hash' => 'profile-redacted-failure',
+        'scope' => OptimizationScope::Layout->value,
+        'signature' => ['assets' => []],
+        'status' => OptimizationStatus::Pending->value,
+    ]);
+    $generator = new class implements CriticalCssGenerator
+    {
+        public function generate(FrontendRenderProfile $profile, string $url): string
+        {
+            unset($profile, $url);
+
+            throw new RuntimeException('Browser failed https://example.test/private?token=url-secret Bearer bearer-secret');
+        }
+    };
+
+    expect(fn (): string => (new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction))->handle($profile, 'https://example.test/private?token=url-secret'))
+        ->toThrow(RuntimeException::class);
+
+    $run = FrontendOptimizationRun::query()->firstOrFail();
+    $rawMessage = DB::table('frontend_optimization_runs')->where('id', $run->getKey())->value('message');
+
+    expect($run->message)->toContain('[url redacted]')
+        ->not->toContain('url-secret')
+        ->not->toContain('bearer-secret')
+        ->and((string) $rawMessage)->not->toContain('[url redacted]')
+        ->and(serialize(new GenerateCriticalCssJob((int) $profile->getKey(), 'https://example.test/private?token=url-secret')))
+        ->not->toContain('url-secret');
 });
