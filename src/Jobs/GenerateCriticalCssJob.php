@@ -13,6 +13,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
 
 class GenerateCriticalCssJob implements ShouldQueue
@@ -24,8 +25,12 @@ class GenerateCriticalCssJob implements ShouldQueue
 
     public function __construct(
         public int $renderProfileId,
-        public string $url,
-    ) {}
+        string $url,
+    ) {
+        $this->encryptedUrl = Crypt::encryptString($url);
+    }
+
+    private string $encryptedUrl;
 
     public function handle(GenerateCriticalCssAction $action): void
     {
@@ -35,7 +40,7 @@ class GenerateCriticalCssJob implements ShouldQueue
             return;
         }
 
-        $action->handle($profile, $this->url);
+        $action->handle($profile, Crypt::decryptString($this->encryptedUrl));
     }
 
     /**

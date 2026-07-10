@@ -44,7 +44,7 @@ it('prepares a render profile and dispatches critical css generation when missin
     Bus::assertDispatched(
         GenerateCriticalCssJob::class,
         fn (GenerateCriticalCssJob $job): bool => $job->renderProfileId === $profile->id
-            && $job->url === 'https://example.test/landing',
+            && ! str_contains(serialize($job), 'https://example.test/landing'),
     );
     expect($profile->status)->toBe(OptimizationStatus::Queued->value);
 });

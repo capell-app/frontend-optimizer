@@ -42,7 +42,10 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
             ->hasConfigFile('capell-frontend-optimizer')
             ->hasTranslations()
             ->hasCommand(PruneRenderProfilesCommand::class)
-            ->hasMigration('2026_05_10_190851_01_create_frontend_optimizer_tables');
+            ->hasMigrations([
+                '2026_05_10_190851_01_create_frontend_optimizer_tables',
+                '2026_07_10_000002_encrypt_frontend_optimizer_run_messages',
+            ]);
     }
 
     public function registeringPackage(): void

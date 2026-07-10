@@ -30,6 +30,7 @@ class FrontendOptimizationRun extends Model
 
     protected $casts = [
         'finished_at' => 'datetime',
+        'message' => 'encrypted',
         'started_at' => 'datetime',
     ];
 
