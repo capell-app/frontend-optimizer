@@ -96,6 +96,17 @@ it('declares image optimization and media library pairings', function (): void {
     expect($dependencies['supports'] ?? [])->toContain('capell-app/media-library');
 });
 
+it('declares the optimizer tables surfaced by the runtime provider', function (): void {
+    $manifest = frontendOptimizerPackageManifest();
+
+    expect(data_get($manifest, 'database.migrations'))->toBeTrue()
+        ->and(data_get($manifest, 'database.settings'))->toBeTrue()
+        ->and(data_get($manifest, 'database.requiredTables'))->toBe([
+            'frontend_render_profiles',
+            'frontend_optimization_runs',
+        ]);
+});
+
 it('declares shipped admin configurator and operational contribution metadata', function (): void {
     $manifest = frontendOptimizerPackageManifest();
     $contributes = frontendOptimizerManifestArray($manifest, 'contributes');
