@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Support;
 
+use Capell\Core\Models\SiteDomain;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\AssetKind;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Contracts\Filesystem\Factory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Filesystem\FilesystemAdapter;
+use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 
@@ -23,6 +26,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
 
     public function generate(FrontendRenderProfile $profile, string $url): string
     {
+        $target = $this->resolveSafeTarget($url);
         $criticalCssPath = $this->criticalCssPath($profile);
         $payloadPath = $this->payloadPath($profile);
         /** @var FilesystemAdapter $localDisk */
@@ -38,7 +42,9 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
                 'fold_multiplier' => $this->criticalCssSettings->foldMultiplier(),
                 'wait_strategy' => $this->criticalCssSettings->playwrightWaitStrategy(),
             ],
-            'url' => $url,
+            'url' => $target['url'],
+            'target_address' => $target['address'],
+            'target_host' => $target['host'],
             'viewports' => $this->criticalCssSettings->viewports(),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
 
@@ -67,6 +73,53 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         $directory = trim($this->configString('capell-frontend-optimizer.paths.critical_css', 'capell/frontend-optimizer/critical-css'), '/');
 
         return sprintf('%s/%s.css', $directory, $profile->hash);
+    }
+
+    /** @return array{url: string, host: string, address: string} */
+    private function resolveSafeTarget(string $url): array
+    {
+        $parts = parse_url($url);
+        $scheme = is_array($parts) && is_string($parts['scheme'] ?? null) ? strtolower($parts['scheme']) : null;
+        $host = is_array($parts) && is_string($parts['host'] ?? null) ? strtolower($parts['host']) : null;
+
+        throw_if(
+            ! in_array($scheme, ['https', 'http'], true)
+            || $host === null
+            || $host === ''
+            || ! $this->isRegisteredSiteDomain($host, $scheme),
+            InvalidArgumentException::class,
+            'Critical CSS generation target is not an enabled registered site domain.',
+        );
+
+        $records = dns_get_record($host, DNS_A | DNS_AAAA);
+        $addresses = $records === false ? [] : array_values(array_unique(array_filter(array_map(
+            static fn (array $record): ?string => is_string($record['ip'] ?? null)
+                ? $record['ip']
+                : (is_string($record['ipv6'] ?? null) ? $record['ipv6'] : null),
+            $records,
+        ))));
+
+        throw_if($addresses === [] || collect($addresses)->contains(fn (string $address): bool => filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false), InvalidArgumentException::class, 'Critical CSS generation target is not allowed.');
+
+        return ['url' => $url, 'host' => $host, 'address' => $addresses[0]];
+    }
+
+    private function isRegisteredSiteDomain(string $host, string $scheme): bool
+    {
+        $query = SiteDomain::query()
+            ->where('scheme', $scheme)
+            ->where('status', true);
+        $appHost = parse_url((string) config('app.url'), PHP_URL_HOST);
+
+        return $query
+            ->where(function (Builder $query) use ($appHost, $host): void {
+                $query->where('domain', $host);
+
+                if ($appHost === $host) {
+                    $query->orWhereNull('domain');
+                }
+            })
+            ->exists();
     }
 
     private function configString(string $key, string $default): string

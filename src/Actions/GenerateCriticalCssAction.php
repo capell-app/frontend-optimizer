@@ -47,7 +47,7 @@ class GenerateCriticalCssAction
                 'status' => OptimizationStatus::Failed->value,
             ])->save();
 
-            $this->finishRun($run, OptimizationStatus::Failed, $throwable->getMessage());
+            $this->finishRun($run, OptimizationStatus::Failed, $this->redactFailureMessage($throwable->getMessage()));
 
             throw $throwable;
         }
@@ -60,5 +60,13 @@ class GenerateCriticalCssAction
             'message' => $message,
             'status' => $status->value,
         ])->save();
+    }
+
+    private function redactFailureMessage(string $message): string
+    {
+        $redacted = preg_replace('/https?:\/\/[^\s]+/i', '[redacted-url]', $message) ?? 'Critical CSS generation failed.';
+        $redacted = preg_replace('/\b(?:authorization|cookie|key|secret|token)\s*[=:]\s*[^\s,;]+/i', '$1=[redacted]', $redacted) ?? $redacted;
+
+        return mb_substr($redacted, 0, 500);
     }
 }

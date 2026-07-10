@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Capell\Core\Models\SiteDomain;
 use Capell\FrontendOptimizer\Actions\PersistRenderProfileAction;
 use Capell\FrontendOptimizer\Actions\ResolveRenderProfileAction;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
@@ -30,6 +31,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
 
     config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+    SiteDomain::factory()->create(['domain' => 'example.com', 'scheme' => 'https']);
 
     $profileData = ResolveRenderProfileAction::run(
         scope: OptimizationScope::Layout,
@@ -54,7 +56,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
     );
     $profile = PersistRenderProfileAction::run($profileData);
 
-    $criticalCssPath = resolve(PlaywrightCriticalCssGenerator::class)->generate($profile, 'https://example.test');
+    $criticalCssPath = resolve(PlaywrightCriticalCssGenerator::class)->generate($profile, 'https://example.com');
     $payload = json_decode(
         (string) Storage::disk('local')->get($criticalCssPath . '.payload.json'),
         true,
@@ -68,6 +70,17 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
         'wait_strategy' => 'networkidle',
     ]);
     expect($payload['max_inline_css_bytes'])->toBe(20000);
+});
+
+it('rejects an unregistered critical CSS generation target before launching a browser', function (): void {
+    $profile = PersistRenderProfileAction::run(ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [],
+    ));
+
+    expect(fn (): string => resolve(PlaywrightCriticalCssGenerator::class)->generate($profile, 'http://127.0.0.1:8080'))
+        ->toThrow(InvalidArgumentException::class, 'enabled registered site domain');
 });
 
 function frontendOptimizerSupportNodeBinary(): string
