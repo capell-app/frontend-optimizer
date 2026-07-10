@@ -19,14 +19,8 @@ class RenderProfileAssetRenderer
         private readonly CriticalCssSettings $criticalCssSettings,
     ) {}
 
-    public function render(string $profileHash): HtmlString
+    public function render(FrontendRenderProfile $profile): HtmlString
     {
-        $profile = FrontendRenderProfile::query()->where('hash', $profileHash)->first();
-
-        if (! $profile instanceof FrontendRenderProfile) {
-            return new HtmlString('');
-        }
-
         $html = [];
         $hasInlineCriticalCss = false;
 

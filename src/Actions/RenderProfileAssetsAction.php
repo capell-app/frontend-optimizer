@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Support\RenderProfileAssetRenderer;
+use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Support\HtmlString;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
- * @method static HtmlString run(string $profileHash)
+ * @method static HtmlString run(FrontendRenderProfile $profile)
  */
 class RenderProfileAssetsAction
 {
@@ -17,8 +18,8 @@ class RenderProfileAssetsAction
 
     public function __construct(private readonly RenderProfileAssetRenderer $renderer) {}
 
-    public function handle(string $profileHash): HtmlString
+    public function handle(FrontendRenderProfile $profile): HtmlString
     {
-        return $this->renderer->render($profileHash);
+        return $this->renderer->render($profile);
     }
 }

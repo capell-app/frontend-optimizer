@@ -11,6 +11,7 @@ use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Capell\FrontendOptimizer\Support\RenderProfileAssetRenderer;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 it('renders only profile assets and inline critical css when available', function (): void {
@@ -35,7 +36,7 @@ it('renders only profile assets and inline critical css when available', functio
 
     Storage::disk('local')->put('capell/frontend-optimizer/critical-css/test.css', '.hero { display: grid; }');
 
-    $html = resolve(RenderProfileAssetRenderer::class)->render($profile->hash)->toHtml();
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
     expect($html)->toContain('<style data-critical-css>body { margin: 0; }' . PHP_EOL . '.hero { display: grid; }</style>')
         ->and($html)->toContain('<link rel="stylesheet" href="/build/base.css">')
@@ -65,11 +66,32 @@ it('renders resource hints before optimized assets', function (): void {
 
     $profile = PersistRenderProfileAction::run($profileData);
 
-    $html = resolve(RenderProfileAssetRenderer::class)->render($profile->hash)->toHtml();
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
     expect($html)
         ->toStartWith('<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="anonymous" fetchpriority="high">')
         ->toContain('<link rel="stylesheet" href="/build/base.css">');
+});
+
+it('renders an already prepared profile without database queries', function (): void {
+    $profileData = ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [FrontendAssetSet::make()->css('base', '/build/base.css', AssetLoadingStrategy::Blocking)],
+    );
+    $profile = PersistRenderProfileAction::run($profileData);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
+    $queryCount = count(DB::getQueryLog());
+
+    DB::disableQueryLog();
+
+    expect($html)
+        ->toContain('<link rel="stylesheet" href="/build/base.css">')
+        ->and($queryCount)->toBe(0);
 });
 
 it('renders normal stylesheet output when critical css is disabled globally', function (): void {
@@ -98,7 +120,7 @@ it('renders normal stylesheet output when critical css is disabled globally', fu
 
     Storage::disk('local')->put('capell/frontend-optimizer/critical-css/test.css', '.hero { display: grid; }');
 
-    $html = resolve(RenderProfileAssetRenderer::class)->render($profile->hash)->toHtml();
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
     expect($html)
         ->toContain('<link rel="stylesheet" href="/build/hero.css">')
@@ -135,7 +157,7 @@ it('does not inline critical css for disabled page types', function (): void {
 
     Storage::disk('local')->put('capell/frontend-optimizer/critical-css/test.css', '.hero { display: grid; }');
 
-    $html = resolve(RenderProfileAssetRenderer::class)->render($profile->hash)->toHtml();
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
     expect($html)
         ->toContain('<link rel="stylesheet" href="/build/hero.css">')
@@ -162,7 +184,7 @@ it('falls back to normal critical stylesheets until generated css is available',
 
     $profile = PersistRenderProfileAction::run($profileData);
 
-    $html = resolve(RenderProfileAssetRenderer::class)->render($profile->hash)->toHtml();
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
     expect($html)->toContain('<link rel="stylesheet" href="/build/hero.css">')
         ->and($html)->not->toContain('<style>');
@@ -185,7 +207,7 @@ it('escapes inline critical css style terminators', function (): void {
 
     Storage::disk('local')->put('capell/frontend-optimizer/critical-css/test.css', '.hero::after { content: "</style>"; }');
 
-    $html = resolve(RenderProfileAssetRenderer::class)->render($profile->hash)->toHtml();
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
     expect($html)->toContain('<\\/style>')
         ->and($html)->toContain('body { margin: 0; }')
@@ -216,7 +238,7 @@ it('sanitizes validator hostile generated critical css without dropping critical
         '.hero{display:grid}',
     ]));
 
-    $html = resolve(RenderProfileAssetRenderer::class)->render($profile->hash)->toHtml();
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
     expect($html)
         ->toContain('@supports (((-webkit-hyphens:none)) and (not (color:rgb(from red r g b))))')
