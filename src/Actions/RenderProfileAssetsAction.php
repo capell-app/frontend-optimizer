@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Actions;
 
-use Capell\FrontendOptimizer\Support\RenderProfileAssetRenderer;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\RenderProfileAssetRenderer;
 use Illuminate\Support\HtmlString;
 use Lorisleiva\Actions\Concerns\AsAction;
 

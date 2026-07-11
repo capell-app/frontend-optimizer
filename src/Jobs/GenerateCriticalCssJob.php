@@ -23,14 +23,14 @@ class GenerateCriticalCssJob implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
+    private string $encryptedUrl;
+
     public function __construct(
         public int $renderProfileId,
         string $url,
     ) {
         $this->encryptedUrl = Crypt::encryptString($url);
     }
-
-    private string $encryptedUrl;
 
     public function handle(GenerateCriticalCssAction $action): void
     {
