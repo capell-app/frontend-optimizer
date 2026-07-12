@@ -8,6 +8,6 @@
         "playwright:install": "playwright install chromium"
     },
     "dependencies": {
-        "playwright": "^1.59.1"
+        "playwright": "^1.61.1"
     }
 }
