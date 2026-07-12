@@ -66,7 +66,7 @@ class RenderProfileAssetRenderer
     private function renderResourceHint(array $hint): string
     {
         $rel = $this->escape($this->stringValue($hint, 'rel'));
-        $href = $this->escape($this->stringValue($hint, 'href'));
+        $href = $this->escape($this->safePublicUrl($this->stringValue($hint, 'href')));
 
         if ($rel === '' || $href === '') {
             return '';
@@ -145,7 +145,7 @@ class RenderProfileAssetRenderer
     /** @param array<string, mixed> $asset */
     private function renderCss(array $asset, bool $hasInlineCriticalCss): string
     {
-        $href = $this->escape($this->stringValue($asset, 'path'));
+        $href = $this->escape($this->safePublicUrl($this->stringValue($asset, 'path')));
         $strategy = AssetLoadingStrategy::tryFrom($this->stringValue($asset, 'loading_strategy')) ?? AssetLoadingStrategy::Deferred;
 
         if ($href === '') {
@@ -186,7 +186,7 @@ class RenderProfileAssetRenderer
     /** @param array<string, mixed> $asset */
     private function renderJs(array $asset): string
     {
-        $src = $this->escape($this->stringValue($asset, 'path'));
+        $src = $this->escape($this->safePublicUrl($this->stringValue($asset, 'path')));
         $strategy = AssetLoadingStrategy::tryFrom($this->stringValue($asset, 'loading_strategy')) ?? AssetLoadingStrategy::Deferred;
 
         if ($src === '') {
@@ -216,6 +216,37 @@ class RenderProfileAssetRenderer
             '<script type="module">(()=>{const load=()=>import(%s);("requestIdleCallback"in window?window.requestIdleCallback(load,{timeout:1800}):window.setTimeout(load,900));})();</script>',
             $jsonSrc,
         );
+    }
+
+    private function safePublicUrl(string $url): string
+    {
+        if ($url === '' || str_starts_with($url, '//')) {
+            return '';
+        }
+
+        $parts = parse_url($url);
+
+        if ($parts === false) {
+            return '';
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+
+        if ($scheme === '') {
+            return str_starts_with($url, '/') ? $url : '';
+        }
+
+        if (! in_array($scheme, ['http', 'https'], true)) {
+            return '';
+        }
+
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        $allowedHosts = array_filter([
+            parse_url((string) config('app.url'), PHP_URL_HOST),
+            parse_url((string) config('app.asset_url'), PHP_URL_HOST),
+        ], static fn (mixed $allowedHost): bool => is_string($allowedHost) && $allowedHost !== '');
+
+        return in_array($host, array_map('strtolower', $allowedHosts), true) ? $url : '';
     }
 
     private function escape(string $value): string

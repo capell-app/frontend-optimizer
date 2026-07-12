@@ -73,6 +73,28 @@ it('renders resource hints before optimized assets', function (): void {
         ->toContain('<link rel="stylesheet" href="/build/base.css">');
 });
 
+it('drops stored asset and hint URLs outside the configured public asset origins', function (): void {
+    config()->set('app.url', 'https://example.test');
+    config()->set('app.asset_url', 'https://cdn.example.test');
+
+    $profileData = ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [
+            FrontendAssetSet::make()
+                ->css('hostile-css', 'https://attacker.test/tracker.css')
+                ->js('hostile-js', 'javascript:alert(1)'),
+        ],
+        resourceHints: [new FrontendResourceHintData(rel: 'preload', href: '//attacker.test/font.woff2')],
+    );
+
+    $html = resolve(RenderProfileAssetRenderer::class)
+        ->render(PersistRenderProfileAction::run($profileData))
+        ->toHtml();
+
+    expect($html)->toBe('');
+});
+
 it('renders an already prepared profile without database queries', function (): void {
     $profileData = ResolveRenderProfileAction::run(
         scope: OptimizationScope::Layout,
