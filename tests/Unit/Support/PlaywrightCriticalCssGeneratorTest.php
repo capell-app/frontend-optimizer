@@ -1,0 +1,103 @@
+<?php
+
+declare(strict_types=1);
+
+use Capell\Core\Models\SiteDomain;
+use Capell\FrontendOptimizer\Actions\PersistRenderProfileAction;
+use Capell\FrontendOptimizer\Actions\ResolveRenderProfileAction;
+use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
+use Capell\FrontendOptimizer\Enums\AssetSlot;
+use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Support\FrontendAssetSet;
+use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
+
+it('writes a playwright payload with only critical-eligible stylesheet paths', function (): void {
+    Storage::disk('local')->deleteDirectory('capell/frontend-optimizer');
+    Storage::disk('local')->deleteDirectory('frontend-optimizer-test');
+
+    $scriptPath = storage_path('app/frontend-optimizer-test/capture-payload.mjs');
+    File::ensureDirectoryExists(dirname($scriptPath));
+    File::put($scriptPath, <<<'JS_WRAP'
+    import fs from 'node:fs/promises';
+
+    const [payloadPath, outputPath] = process.argv.slice(2);
+    const payload = JSON.parse(await fs.readFile(payloadPath, 'utf8'));
+    await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, { recursive: true });
+    await fs.writeFile(outputPath, '.hero { display: grid; }\n');
+    await fs.writeFile(`${outputPath}.payload.json`, JSON.stringify(payload));
+    JS_WRAP);
+
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+    config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+    SiteDomain::factory()->create(['domain' => 'example.com', 'scheme' => 'https']);
+
+    $profileData = ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [
+            FrontendAssetSet::make()
+                ->css(
+                    handle: 'hero',
+                    path: '/build/hero.css',
+                    loadingStrategy: AssetLoadingStrategy::Critical,
+                    slot: AssetSlot::AboveFold,
+                    criticalEligible: true,
+                )
+                ->css(
+                    handle: 'footer',
+                    path: '/build/footer.css',
+                    loadingStrategy: AssetLoadingStrategy::Lazy,
+                    slot: AssetSlot::BelowFold,
+                )
+                ->js('carousel', '/build/carousel.js', AssetLoadingStrategy::Deferred),
+        ],
+    );
+    $profile = PersistRenderProfileAction::run($profileData);
+
+    $criticalCssPath = resolve(PlaywrightCriticalCssGenerator::class)->generate($profile, 'https://example.com');
+    $payload = json_decode(
+        (string) Storage::disk('local')->get($criticalCssPath . '.payload.json'),
+        true,
+        flags: JSON_THROW_ON_ERROR,
+    );
+
+    expect($payload['eligible_stylesheet_paths'])->toBe(['/build/hero.css']);
+    expect($payload['render_options'])->toMatchArray([
+        'extra_fold_pixels' => 0,
+        'fold_multiplier' => 1.0,
+        'wait_strategy' => 'networkidle',
+    ]);
+    expect($payload['max_inline_css_bytes'])->toBe(20000);
+});
+
+it('rejects an unregistered critical CSS generation target before launching a browser', function (): void {
+    $profile = PersistRenderProfileAction::run(ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [],
+    ));
+
+    expect(fn (): string => resolve(PlaywrightCriticalCssGenerator::class)->generate($profile, 'http://127.0.0.1:8080'))
+        ->toThrow(InvalidArgumentException::class, 'enabled registered site domain');
+});
+
+function frontendOptimizerSupportNodeBinary(): string
+{
+    $candidates = array_filter([
+        getenv('CAPELL_FRONTEND_OPTIMIZER_NODE') ?: null,
+        '/opt/homebrew/bin/node',
+        '/usr/local/bin/node',
+        getenv('HOME') !== false ? getenv('HOME') . '/.nvm/versions/node/v22.18.0/bin/node' : null,
+        'node',
+    ]);
+
+    foreach ($candidates as $candidate) {
+        if ($candidate === 'node' || is_executable($candidate)) {
+            return $candidate;
+        }
+    }
+
+    return 'node';
+}
