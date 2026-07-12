@@ -5,7 +5,7 @@
     "license": "proprietary",
     "require": {
         "php": "^8.4",
-        "capell-app/admin": "^0.0 || 0.0.x-dev",
+        "capell-app/admin": "^0.0",
         "capell-app/core": "^0.0",
         "capell-app/frontend": "^0.0",
         "lorisleiva/laravel-actions": "^2.8",
