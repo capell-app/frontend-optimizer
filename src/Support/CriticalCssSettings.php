@@ -76,7 +76,11 @@ final class CriticalCssSettings
     {
         $strategy = (string) $this->setting('playwright_wait_strategy', 'networkidle');
 
-        return PlaywrightWaitStrategy::tryFrom($strategy)?->value ?? PlaywrightWaitStrategy::NetworkIdle->value;
+        $waitStrategy = PlaywrightWaitStrategy::tryFrom($strategy);
+
+        return $waitStrategy instanceof PlaywrightWaitStrategy
+            ? $waitStrategy->value
+            : PlaywrightWaitStrategy::NetworkIdle->value;
     }
 
     public function playwrightTimeout(): int

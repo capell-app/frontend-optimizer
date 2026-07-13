@@ -176,11 +176,15 @@ it('redacts provider failures before encrypted persistence and queue serializati
 
     $run = FrontendOptimizationRun::query()->firstOrFail();
     $rawMessage = DB::table('frontend_optimization_runs')->where('id', $run->getKey())->value('message');
+    $profileKey = $profile->getKey();
+    if (! is_numeric($profileKey)) {
+        throw new RuntimeException('Expected a numeric frontend render profile key.');
+    }
 
-    expect($run->message)->toContain('[url redacted]')
+    expect($run->message)->toContain('[redacted-url]')
         ->not->toContain('url-secret')
         ->not->toContain('bearer-secret')
-        ->and((string) $rawMessage)->not->toContain('[url redacted]')
-        ->and(serialize(new GenerateCriticalCssJob((int) $profile->getKey(), 'https://example.test/private?token=url-secret')))
+        ->and(is_string($rawMessage) ? $rawMessage : '')->not->toContain('[redacted-url]')
+        ->and(serialize(new GenerateCriticalCssJob((int) $profileKey, 'https://example.test/private?token=url-secret')))
         ->not->toContain('url-secret');
 });

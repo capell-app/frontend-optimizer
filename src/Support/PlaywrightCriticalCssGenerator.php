@@ -109,7 +109,8 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         $query = SiteDomain::query()
             ->where('scheme', $scheme)
             ->where('status', true);
-        $appHost = parse_url((string) config('app.url'), PHP_URL_HOST);
+        $appUrl = config('app.url');
+        $appHost = parse_url(is_string($appUrl) ? $appUrl : '', PHP_URL_HOST);
 
         return $query
             ->where(function (Builder $query) use ($appHost, $host): void {
@@ -124,7 +125,9 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
 
     private function configString(string $key, string $default): string
     {
-        return config($key, $default);
+        $value = config($key, $default);
+
+        return is_string($value) ? $value : $default;
     }
 
     private function payloadPath(FrontendRenderProfile $profile): string
@@ -144,7 +147,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         return collect($assets)
             ->filter(static fn (mixed $asset): bool => is_array($asset))
             ->filter(fn (array $asset): bool => $this->isCriticalEligibleStylesheet($asset))
-            ->map(static fn (array $asset): string => (string) ($asset['path'] ?? ''))
+            ->map(static fn (array $asset): string => is_string($asset['path'] ?? null) ? $asset['path'] : '')
             ->filter(static fn (string $path): bool => $path !== '')
             ->values()
             ->all();
