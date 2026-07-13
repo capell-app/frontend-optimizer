@@ -12,14 +12,14 @@ For local package development, use the host app's Composer repository configurat
 
 ## Generation Flow
 
-1. `PrepareRenderProfileAction` receives the resolved asset sets, render context, optimization scope, and a representative public URL.
-2. `ResolveRenderProfileAction` builds a profile signature from assets, context, scope, and critical CSS settings. The hash changes when relevant viewport, fold, or inline-size settings change.
-3. The profile is persisted and `GenerateCriticalCssJob` is queued when automatic generation is enabled and no generated CSS exists.
+1. `PrepareRenderProfileAction` receives the resolved asset sets, inherited optimization scope, and deterministic public coverage URLs.
+2. The package persists the asset render profile separately from a shared `FrontendCriticalCssArtifact`. Profiles with different JavaScript but the same CSS coverage reuse the artifact.
+3. On the first public miss, `GenerateCriticalCssJob` is queued when automatic generation is enabled. The response continues with a blocking full stylesheet.
 4. `GenerateCriticalCssAction` calls `CriticalCssGenerator`; the default binding is `PlaywrightCriticalCssGenerator`.
-5. The generator writes a JSON payload containing the target URL, eligible stylesheet paths, configured viewports, fold settings, wait strategy, timeout, and max inline CSS size.
-6. The Playwright script opens the real URL in Chromium for each viewport and inspects `document.styleSheets` against the rendered DOM.
+5. The generator writes a JSON payload containing validated target URLs, eligible stylesheet paths, configured viewports, light/dark schemes, fold settings, wait strategy, timeout, and max inline CSS size.
+6. The Playwright script opens every coverage URL in Chromium for each viewport and color scheme and unions the matching rules. Theme custom properties retain their original selectors, so `.dark` values cannot replace light `:root` values.
 7. CSS rules are kept when their selectors match visible elements intersecting the configured fold. Matching `@media` and `@supports` rules are preserved around their matching nested rules. `@font-face` and keyframes are included.
-8. The generated CSS is stored on the local disk under `capell/frontend-optimizer/critical-css/{profile-hash}.css`.
+8. The generated CSS is stored on the local disk under `capell/frontend-optimizer/critical-css/{artifact-hash}.css`.
 9. Later renders inline that file as `<style data-critical-css>` before profile asset tags.
 
 This URL-based flow is deliberate. It lets the generator see the final Blade output, Layout Builder content, theme markup, package render hooks, responsive CSS, and browser layout instead of guessing from source templates.
@@ -35,7 +35,7 @@ The configured viewports come from `FrontendOptimizerSettings::viewports`, falli
 ]
 ```
 
-For each viewport, the script treats an element as above the fold when its visible rectangle intersects:
+For each viewport in both light and dark mode, the script treats an element as above the fold when its visible rectangle intersects:
 
 ```text
 effectiveFoldHeight = viewportHeight * fold_multiplier + extra_fold_pixels
@@ -50,7 +50,13 @@ Only CSS assets are considered. A stylesheet is eligible when the asset signatur
 - `base`, `head`, or `above_fold` slots unless the loading strategy is lazy, idle, or interaction.
 - `critical`, `blocking`, or `preload` loading strategies.
 
-If the profile has no eligible stylesheet paths, the browser-side collector falls back to inspecting all same-origin readable stylesheets.
+Site-wide artifacts inspect all same-origin readable stylesheets across their coverage pages. Narrower layout/page artifacts may restrict extraction to the eligible asset paths in their signature.
+
+## Scope And Coverage
+
+The default scope is site-wide. Overrides inherit in this order: page, layout, site, global settings. The admin editor shows whether a value is explicit or inherited.
+
+For a site artifact, Capell chooses one enabled public URL for each distinct page-type/layout render shape. Selection is deterministic by ID, but a page can be marked as the preferred canonical coverage page. A page can also be marked unique so it is always included, or disabled so it stays on blocking CSS. Draft, redirect, gated, preview, query-string, and personalized responses are not accepted as generation targets; redirects and unsuccessful responses fail safely and retain blocking CSS.
 
 ## Fallbacks And Failures
 
@@ -73,7 +79,11 @@ When generated critical CSS is inlined, the renderer also prepends a tiny stabil
 
 Critical CSS generation updates the render profile after the public page has already rendered at least once. If HTML Cache stores that first response, the cached page must be invalidated so it can pick up the generated inline CSS.
 
-Frontend Optimizer registers `FrontendRenderProfile` as a frontend cache invalidation dependency and calls the package-neutral `CacheInvalidationRegistry` after successful critical CSS generation. Because profiles do not yet store exact cached URL coverage, generation completion currently flushes the frontend cache tag rather than targeting individual pages. The package does not import `capell-app/html-cache` internals.
+Frontend Optimizer registers both artifacts and render profiles as frontend cache invalidation dependencies and calls the package-neutral `CacheInvalidationRegistry` after successful generation. The package does not import `capell-app/html-cache` internals.
+
+## Livewire Navigation
+
+Generated styles carry an artifact hash in `data-critical-css`, and each response emits the active marker. A package-owned module runs after `livewire:navigated`, keeps the newest marker, and removes obsolete critical style and marker nodes left by Livewire's head merge. Navigating to a page without a generated artifact therefore removes the previous page's critical CSS and uses its blocking stylesheet fallback.
 
 ## Page Type Opt-Out
 
@@ -103,7 +113,7 @@ The extension settings page is backed by `FrontendOptimizerSettings` and `Fronte
 | `frontend_optimizer.playwright_timeout`       | Process timeout in seconds.                                          |
 | `frontend_optimizer.max_inline_css_bytes`     | Maximum generated CSS size allowed for inline output.                |
 
-The Node binary still comes from config and can be overridden with `CAPELL_FRONTEND_OPTIMIZER_NODE`.
+The Node binary still comes from config and can be overridden with `CAPELL_FRONTEND_OPTIMIZER_NODE`. Private-network targets remain blocked in production; local environments enable registered private targets by default, and can override that with `CAPELL_FRONTEND_OPTIMIZER_ALLOW_PRIVATE_TARGETS`.
 
 ## Verification
 

@@ -39,7 +39,7 @@ final class FrontendOptimizerSettingsSchema implements HasSchema
                         ->options(collect(OptimizationScope::cases())->mapWithKeys(
                             static fn (OptimizationScope $scope): array => [$scope->value => $scope->name],
                         )->all())
-                        ->default(OptimizationScope::Layout->value),
+                        ->default(OptimizationScope::Site->value),
                     TextInput::make('max_inline_css_bytes')
                         ->label(__('capell-frontend-optimizer::settings.max_inline_css_bytes'))
                         ->integer()

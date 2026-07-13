@@ -9,6 +9,7 @@ use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
+use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Illuminate\Support\Facades\Bus;
@@ -154,4 +155,41 @@ it('dispatches generation again when the stored critical css file is missing', f
     );
 
     Bus::assertDispatched(GenerateCriticalCssJob::class);
+});
+
+it('shares a site critical css artifact across render profiles with different javascript assets', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+
+    $commonArguments = [
+        'scope' => OptimizationScope::Site,
+        'context' => ['site' => ['id' => 42, 'updated_at' => '2026-07-13T18:00:00Z']],
+        'url' => 'https://example.test/',
+        'criticalCssUrls' => ['https://example.test/', 'https://example.test/pricing'],
+    ];
+
+    $firstProfile = PrepareRenderProfileAction::run(
+        ...$commonArguments,
+        assetSets: [
+            FrontendAssetSet::make()
+                ->css('site', '/build/site.css', AssetLoadingStrategy::Critical, criticalEligible: true)
+                ->js('homepage', '/build/homepage.js'),
+        ],
+    );
+    $secondProfile = PrepareRenderProfileAction::run(
+        ...$commonArguments,
+        assetSets: [
+            FrontendAssetSet::make()
+                ->css('site', '/build/site.css', AssetLoadingStrategy::Critical, criticalEligible: true)
+                ->js('pricing', '/build/pricing.js'),
+        ],
+    );
+
+    expect($firstProfile->hash)->not->toBe($secondProfile->hash)
+        ->and($firstProfile->critical_css_artifact_id)->toBe($secondProfile->critical_css_artifact_id)
+        ->and(FrontendCriticalCssArtifact::query()->count())->toBe(1)
+        ->and(FrontendRenderProfile::query()->count())->toBe(2);
+
+    Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
 });

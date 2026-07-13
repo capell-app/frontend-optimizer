@@ -7,10 +7,12 @@ namespace Capell\FrontendOptimizer\Models;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property int $id
+ * @property int|null $critical_css_artifact_id
  * @property string $hash
  * @property string $scope
  * @property string|null $label
@@ -25,6 +27,7 @@ class FrontendRenderProfile extends Model
     use HasFactory;
 
     protected $fillable = [
+        'critical_css_artifact_id',
         'critical_css_path',
         'generated_at',
         'hash',
@@ -40,6 +43,12 @@ class FrontendRenderProfile extends Model
         'manifest' => 'array',
         'signature' => 'array',
     ];
+
+    /** @return BelongsTo<FrontendCriticalCssArtifact, $this> */
+    public function criticalCssArtifact(): BelongsTo
+    {
+        return $this->belongsTo(FrontendCriticalCssArtifact::class, 'critical_css_artifact_id');
+    }
 
     /**
      * @return HasMany<FrontendOptimizationRun, $this>

@@ -28,9 +28,9 @@ final class CriticalCssSettings
 
     public function scope(): OptimizationScope
     {
-        $scope = $this->setting('profile_scope', (string) config('capell-frontend-optimizer.scope', OptimizationScope::Layout->value));
+        $scope = $this->setting('profile_scope', (string) config('capell-frontend-optimizer.scope', OptimizationScope::Site->value));
 
-        return OptimizationScope::tryFrom((string) $scope) ?? OptimizationScope::Layout;
+        return OptimizationScope::tryFrom((string) $scope) ?? OptimizationScope::Site;
     }
 
     /** @return array<int, array{width: int, height: int}> */
@@ -74,13 +74,13 @@ final class CriticalCssSettings
 
     public function playwrightWaitStrategy(): string
     {
-        $strategy = (string) $this->setting('playwright_wait_strategy', 'networkidle');
+        $strategy = (string) $this->setting('playwright_wait_strategy', 'domcontentloaded');
 
         $waitStrategy = PlaywrightWaitStrategy::tryFrom($strategy);
 
         return $waitStrategy instanceof PlaywrightWaitStrategy
             ? $waitStrategy->value
-            : PlaywrightWaitStrategy::NetworkIdle->value;
+            : PlaywrightWaitStrategy::DomContentLoaded->value;
     }
 
     public function playwrightTimeout(): int

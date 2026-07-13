@@ -12,11 +12,14 @@ use Capell\Frontend\Data\FrontendAssetRequirementData;
 use Capell\Frontend\Support\Assets\DefaultFrontendAssetManifestRenderer;
 use Capell\FrontendOptimizer\Actions\PrepareRenderProfileAction;
 use Capell\FrontendOptimizer\Actions\RenderProfileAssetsAction;
+use Capell\FrontendOptimizer\Actions\ResolveCriticalCssCoverageAction;
 use Capell\FrontendOptimizer\Actions\ResolveOptimizationScopeAction;
 use Capell\FrontendOptimizer\Data\FrontendResourceHintData;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Vite;
 use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Arr;
@@ -40,16 +43,24 @@ final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifest
         }
 
         try {
-            $scope = ResolveOptimizationScopeAction::run(siteScope: $this->criticalCssSettings->scope());
+            $scope = ResolveOptimizationScopeAction::run(
+                layoutScope: $this->modelScope($context->layout),
+                siteScope: $this->modelScope($context->site) ?? $this->criticalCssSettings->scope(),
+                pageScope: $this->modelScope($context->page),
+            );
             $url = $this->url->current();
+            $coverage = ResolveCriticalCssCoverageAction::run($context, $scope, $url);
+            $profileContext = $this->profileContext($context, $scope, $url);
+            $profileContext['critical_css_coverage'] = $coverage->fingerprint;
 
             $profile = PrepareRenderProfileAction::run(
                 scope: $scope,
-                context: $this->profileContext($context, $scope, $url),
+                context: $profileContext,
                 assetSets: [$this->assetSet($manifest)],
                 url: $url,
                 resourceHints: $this->resourceHints($manifest),
                 label: $this->profileLabel($context),
+                criticalCssUrls: $coverage->urls,
             );
 
             return RenderProfileAssetsAction::run($profile);
@@ -61,6 +72,13 @@ final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifest
     private function assetSet(FrontendAssetManifestData $manifest): FrontendAssetSet
     {
         $assetSet = FrontendAssetSet::make();
+
+        $assetSet->js(
+            handle: 'frontend-optimizer:critical-css-navigation',
+            path: '/vendor/capell-frontend-optimizer/critical-css-navigation.js',
+            loadingStrategy: AssetLoadingStrategy::Deferred,
+            packageName: FrontendOptimizerServiceProvider::$packageName,
+        );
 
         foreach ($manifest->css as $assetRequirement) {
             if (! $assetRequirement instanceof FrontendAssetRequirementData) {
@@ -103,7 +121,9 @@ final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifest
             return $hint;
         }
 
-        return $assetRequirement->handle === 'theme-foundation:css';
+        $handles = config('capell-frontend-optimizer.critical_eligible_handles', ['theme-foundation:css']);
+
+        return is_array($handles) && in_array($assetRequirement->handle, $handles, true);
     }
 
     private function cssLoadingStrategy(FrontendAssetRequirementData $assetRequirement, bool $isCriticalEligible): AssetLoadingStrategy
@@ -272,6 +292,10 @@ final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifest
     private function profileContext(FrontendAssetContextData $context, OptimizationScope $scope, string $url): array
     {
         $profileContext = [
+            'site' => [
+                'id' => $context->site?->getKey(),
+                'updated_at' => $context->site?->updated_at?->toISOString(),
+            ],
             'layout' => [
                 'id' => $context->layout?->getKey(),
                 'key' => $context->layout?->key,
@@ -289,8 +313,12 @@ final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifest
             ],
         ];
 
+        if ($scope === OptimizationScope::Site) {
+            return Arr::only($profileContext, ['site', 'theme']);
+        }
+
         if ($scope === OptimizationScope::Layout) {
-            return Arr::only($profileContext, ['layout', 'theme']);
+            return Arr::only($profileContext, ['site', 'layout', 'theme']);
         }
 
         if ($scope === OptimizationScope::PageUrl) {
@@ -298,6 +326,17 @@ final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifest
         }
 
         return $profileContext;
+    }
+
+    private function modelScope(mixed $model): ?OptimizationScope
+    {
+        if (! $model instanceof Model) {
+            return null;
+        }
+
+        $scope = data_get($model->getAttribute('meta'), 'frontend_optimizer.profile_scope');
+
+        return is_string($scope) ? OptimizationScope::tryFrom($scope) : null;
     }
 
     private function profileLabel(FrontendAssetContextData $context): ?string

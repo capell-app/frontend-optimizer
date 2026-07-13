@@ -8,6 +8,7 @@ use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
+use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -15,7 +16,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 it('records critical css generation runs for successful and failed profile updates', function (): void {
+    $artifact = criticalCssArtifact('profile-success');
     $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
         'hash' => 'profile-success',
         'scope' => OptimizationScope::Layout->value,
         'label' => 'Landing',
@@ -24,10 +27,9 @@ it('records critical css generation runs for successful and failed profile updat
     ]);
     $generator = new class implements CriticalCssGenerator
     {
-        public function generate(FrontendRenderProfile $profile, string $url): string
+        public function generate(FrontendCriticalCssArtifact $artifact): string
         {
-            expect($profile->hash)->toBe('profile-success')
-                ->and($url)->toBe('https://example.test/landing');
+            expect($artifact->hash)->toBe('profile-success');
 
             return 'capell/frontend-optimizer/critical-css/profile-success.css';
         }
@@ -36,15 +38,15 @@ it('records critical css generation runs for successful and failed profile updat
     $cacheInvalidator = new class extends InvalidateGeneratedCriticalCssCacheAction
     {
         /** @var list<string> */
-        public array $invalidatedProfileHashes = [];
+        public array $invalidatedArtifactHashes = [];
 
-        public function handle(FrontendRenderProfile $profile): void
+        public function handle(FrontendCriticalCssArtifact $artifact): void
         {
-            $this->invalidatedProfileHashes[] = $profile->hash;
+            $this->invalidatedArtifactHashes[] = $artifact->hash;
         }
     };
 
-    $path = (new GenerateCriticalCssAction($generator, $cacheInvalidator))->handle($profile, 'https://example.test/landing');
+    $path = (new GenerateCriticalCssAction($generator, $cacheInvalidator))->handle($artifact, $profile);
 
     $profile->refresh();
     $run = $profile->runs()->firstOrFail();
@@ -57,9 +59,11 @@ it('records critical css generation runs for successful and failed profile updat
         ->and($run->message)->toBeNull()
         ->and($run->started_at)->not->toBeNull()
         ->and($run->finished_at)->not->toBeNull()
-        ->and($cacheInvalidator->invalidatedProfileHashes)->toBe(['profile-success']);
+        ->and($cacheInvalidator->invalidatedArtifactHashes)->toBe(['profile-success']);
 
+    $failedArtifact = criticalCssArtifact('profile-failure');
     $failedProfile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $failedArtifact->getKey(),
         'hash' => 'profile-failure',
         'scope' => OptimizationScope::Layout->value,
         'label' => 'Broken',
@@ -68,15 +72,15 @@ it('records critical css generation runs for successful and failed profile updat
     ]);
     $failingGenerator = new class implements CriticalCssGenerator
     {
-        public function generate(FrontendRenderProfile $profile, string $url): string
+        public function generate(FrontendCriticalCssArtifact $artifact): string
         {
-            unset($profile, $url);
+            unset($artifact);
 
             throw new RuntimeException('Renderer failed');
         }
     };
 
-    expect(fn (): string => (new GenerateCriticalCssAction($failingGenerator, $cacheInvalidator))->handle($failedProfile, 'https://example.test/broken'))
+    expect(fn (): string => (new GenerateCriticalCssAction($failingGenerator, $cacheInvalidator))->handle($failedArtifact, $failedProfile))
         ->toThrow(RuntimeException::class, 'Renderer failed');
 
     $failedProfile->refresh();
@@ -86,11 +90,13 @@ it('records critical css generation runs for successful and failed profile updat
         ->and($failedRun->status)->toBe(OptimizationStatus::Failed->value)
         ->and($failedRun->message)->toBe('Renderer failed')
         ->and($failedRun->finished_at)->not->toBeNull()
-        ->and($cacheInvalidator->invalidatedProfileHashes)->toBe(['profile-success']);
+        ->and($cacheInvalidator->invalidatedArtifactHashes)->toBe(['profile-success']);
 });
 
 it('redacts browser failure URLs and credentials before persisting a run message', function (): void {
+    $artifact = criticalCssArtifact('profile-redacted-failure');
     $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
         'hash' => 'profile-redacted-failure',
         'scope' => OptimizationScope::Layout->value,
         'label' => 'Broken',
@@ -99,15 +105,15 @@ it('redacts browser failure URLs and credentials before persisting a run message
     ]);
     $generator = new class implements CriticalCssGenerator
     {
-        public function generate(FrontendRenderProfile $profile, string $url): string
+        public function generate(FrontendCriticalCssArtifact $artifact): string
         {
-            unset($profile, $url);
+            unset($artifact);
 
             throw new RuntimeException('Failed https://example.test/path?token=secret-token authorization=BearerSecret');
         }
     };
 
-    expect(fn (): string => (new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction))->handle($profile, 'https://example.test/broken'))
+    expect(fn (): string => (new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction))->handle($artifact, $profile))
         ->toThrow(RuntimeException::class);
 
     $message = $profile->runs()->sole()->message;
@@ -122,7 +128,9 @@ it('does not rerun a critical css job for a profile that already has generated c
     Storage::fake('local');
     Storage::disk('local')->put('capell/frontend-optimizer/critical-css/profile-generated.css', 'body{color:#111}');
 
+    $artifact = criticalCssArtifact('profile-generated', OptimizationStatus::Generated, 'capell/frontend-optimizer/critical-css/profile-generated.css');
     $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
         'hash' => 'profile-generated',
         'scope' => OptimizationScope::Layout->value,
         'label' => 'Generated',
@@ -133,29 +141,31 @@ it('does not rerun a critical css job for a profile that already has generated c
 
     $generator = new class implements CriticalCssGenerator
     {
-        public function generate(FrontendRenderProfile $profile, string $url): string
+        public function generate(FrontendCriticalCssArtifact $artifact): string
         {
-            unset($profile, $url);
+            unset($artifact);
 
             throw new RuntimeException('Generator should not run.');
         }
     };
 
-    (new GenerateCriticalCssJob((int) $profile->getKey(), 'https://example.test/generated'))
+    (new GenerateCriticalCssJob((int) $artifact->getKey(), (int) $profile->getKey()))
         ->handle(new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction));
 
     expect($profile->runs()->count())->toBe(0);
 });
 
-it('serializes critical css jobs by render profile', function (): void {
-    $middleware = (new GenerateCriticalCssJob(42, 'https://example.test'))->middleware();
+it('serializes critical css jobs by artifact', function (): void {
+    $middleware = (new GenerateCriticalCssJob(42, 84))->middleware();
 
     expect($middleware)->toHaveCount(1)
         ->and($middleware[0])->toBeInstanceOf(WithoutOverlapping::class);
 });
 
 it('redacts provider failures before encrypted persistence and queue serialization', function (): void {
+    $artifact = criticalCssArtifact('profile-redacted-failure');
     $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
         'hash' => 'profile-redacted-failure',
         'scope' => OptimizationScope::Layout->value,
         'signature' => ['assets' => []],
@@ -163,15 +173,15 @@ it('redacts provider failures before encrypted persistence and queue serializati
     ]);
     $generator = new class implements CriticalCssGenerator
     {
-        public function generate(FrontendRenderProfile $profile, string $url): string
+        public function generate(FrontendCriticalCssArtifact $artifact): string
         {
-            unset($profile, $url);
+            unset($artifact);
 
             throw new RuntimeException('Browser failed https://example.test/private?token=url-secret Bearer bearer-secret');
         }
     };
 
-    expect(fn (): string => (new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction))->handle($profile, 'https://example.test/private?token=url-secret'))
+    expect(fn (): string => (new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction))->handle($artifact, $profile))
         ->toThrow(RuntimeException::class);
 
     $run = FrontendOptimizationRun::query()->firstOrFail();
@@ -185,6 +195,20 @@ it('redacts provider failures before encrypted persistence and queue serializati
         ->not->toContain('url-secret')
         ->not->toContain('bearer-secret')
         ->and(is_string($rawMessage) ? $rawMessage : '')->not->toContain('[redacted-url]')
-        ->and(serialize(new GenerateCriticalCssJob((int) $profileKey, 'https://example.test/private?token=url-secret')))
+        ->and(serialize(new GenerateCriticalCssJob((int) $artifact->getKey(), (int) $profileKey)))
         ->not->toContain('url-secret');
 });
+
+function criticalCssArtifact(
+    string $hash,
+    OptimizationStatus $status = OptimizationStatus::Pending,
+    ?string $path = null,
+): FrontendCriticalCssArtifact {
+    return FrontendCriticalCssArtifact::query()->create([
+        'critical_css_path' => $path,
+        'hash' => $hash,
+        'scope' => OptimizationScope::Layout->value,
+        'signature' => ['assets' => [], 'urls' => ['https://example.test/']],
+        'status' => $status->value,
+    ]);
+}

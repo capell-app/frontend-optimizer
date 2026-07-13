@@ -9,7 +9,8 @@ use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\AssetKind;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
-use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Illuminate\Contracts\Filesystem\Factory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -24,37 +25,44 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         private readonly CriticalCssSettings $criticalCssSettings,
     ) {}
 
-    public function generate(FrontendRenderProfile $profile, string $url): string
+    public function generate(FrontendCriticalCssArtifact $artifact): string
     {
-        $target = $this->resolveSafeTarget($url);
-        $criticalCssPath = $this->criticalCssPath($profile);
-        $payloadPath = $this->payloadPath($profile);
+        $targets = collect($this->coverageUrls($artifact))
+            ->map(fn (string $url): array => $this->resolveSafeTarget($url))
+            ->values()
+            ->all();
+        throw_if($targets === [], InvalidArgumentException::class, 'Critical CSS generation requires at least one public target URL.');
+
+        $criticalCssPath = $this->criticalCssPath($artifact);
+        $payloadPath = $this->payloadPath($artifact);
         /** @var FilesystemAdapter $localDisk */
         $localDisk = $this->filesystems->disk('local');
 
         $localDisk->put($payloadPath, json_encode([
-            'eligible_stylesheet_paths' => $this->eligibleStylesheetPaths($profile),
-            'manifest' => $profile->manifest,
+            'color_schemes' => ['light', 'dark'],
+            'eligible_stylesheet_paths' => $this->eligibleStylesheetPaths($artifact),
+            'ignore_https_errors' => config('capell-frontend-optimizer.playwright.allow_private_network_targets') === true,
             'max_inline_css_bytes' => $this->criticalCssSettings->maxInlineCssBytes(),
-            'profile_hash' => $profile->hash,
+            'profile_hash' => $artifact->hash,
             'render_options' => [
                 'extra_fold_pixels' => $this->criticalCssSettings->extraFoldPixels(),
                 'fold_multiplier' => $this->criticalCssSettings->foldMultiplier(),
                 'wait_strategy' => $this->criticalCssSettings->playwrightWaitStrategy(),
             ],
-            'url' => $target['url'],
-            'target_address' => $target['address'],
-            'target_host' => $target['host'],
+            'targets' => $targets,
             'viewports' => $this->criticalCssSettings->viewports(),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
 
         $process = new Process([
             config('capell-frontend-optimizer.playwright.node_binary', 'node'),
-            config('capell-frontend-optimizer.playwright.script'),
+            $this->scriptPath(),
             $localDisk->path($payloadPath),
             $localDisk->path($criticalCssPath),
         ]);
-        $process->setTimeout((float) $this->criticalCssSettings->playwrightTimeout());
+        $process->setTimeout((float) max(
+            $this->criticalCssSettings->playwrightTimeout(),
+            count($targets) * 10,
+        ));
         $process->run();
 
         if (! $process->isSuccessful()) {
@@ -68,11 +76,11 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         return $criticalCssPath;
     }
 
-    private function criticalCssPath(FrontendRenderProfile $profile): string
+    private function criticalCssPath(FrontendCriticalCssArtifact $artifact): string
     {
         $directory = trim($this->configString('capell-frontend-optimizer.paths.critical_css', 'capell/frontend-optimizer/critical-css'), '/');
 
-        return sprintf('%s/%s.css', $directory, $profile->hash);
+        return sprintf('%s/%s.css', $directory, $artifact->hash);
     }
 
     /** @return array{url: string, host: string, address: string} */
@@ -81,17 +89,20 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         $parts = parse_url($url);
         $scheme = is_array($parts) && is_string($parts['scheme'] ?? null) ? strtolower($parts['scheme']) : null;
         $host = is_array($parts) && is_string($parts['host'] ?? null) ? strtolower($parts['host']) : null;
+        $siteDomain = $host !== null ? $this->registeredSiteDomain($host) : null;
 
         throw_if(
             ! in_array($scheme, ['https', 'http'], true)
             || $host === null
             || $host === ''
-            || ! $this->isRegisteredSiteDomain($host, $scheme),
+            || ! $siteDomain instanceof SiteDomain,
             InvalidArgumentException::class,
             'Critical CSS generation target is not an enabled registered site domain.',
         );
 
-        $records = dns_get_record($host, DNS_A | DNS_AAAA);
+        $records = filter_var($host, FILTER_VALIDATE_IP) !== false
+            ? [['ip' => $host]]
+            : dns_get_record($host, DNS_A | DNS_AAAA);
         $addresses = $records === false ? [] : array_values(array_unique(array_filter(array_map(
             static fn (array $record): ?string => is_string($record['ip'] ?? null)
                 ? $record['ip']
@@ -99,15 +110,40 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             $records,
         ))));
 
-        throw_if($addresses === [] || collect($addresses)->contains(fn (string $address): bool => filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false), InvalidArgumentException::class, 'Critical CSS generation target is not allowed.');
+        $privateTargetsAllowed = config('capell-frontend-optimizer.playwright.allow_private_network_targets') === true;
+        throw_if(
+            $addresses === [] || (! $privateTargetsAllowed && collect($addresses)->contains(
+                fn (string $address): bool => filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false,
+            )),
+            InvalidArgumentException::class,
+            'Critical CSS generation target is not allowed.',
+        );
 
-        return ['url' => $url, 'host' => $host, 'address' => $addresses[0]];
+        if ($privateTargetsAllowed) {
+            $configuredAddress = config('capell-frontend-optimizer.playwright.private_target_address');
+
+            if (is_string($configuredAddress) && $configuredAddress !== '') {
+                $resolvedAddress = gethostbyname($configuredAddress);
+
+                if (filter_var($resolvedAddress, FILTER_VALIDATE_IP) !== false) {
+                    $addresses = [$resolvedAddress];
+                }
+            }
+        }
+
+        $targetUrl = $url;
+        $configuredScheme = config('capell-frontend-optimizer.playwright.private_target_scheme');
+
+        if ($privateTargetsAllowed && in_array($configuredScheme, ['http', 'https'], true)) {
+            $targetUrl = preg_replace('/^https?:/i', $configuredScheme . ':', $url) ?? $url;
+        }
+
+        return ['url' => $targetUrl, 'host' => $host, 'address' => $addresses[0]];
     }
 
-    private function isRegisteredSiteDomain(string $host, string $scheme): bool
+    private function registeredSiteDomain(string $host): ?SiteDomain
     {
         $query = SiteDomain::query()
-            ->where('scheme', $scheme)
             ->where('status', true);
         $appUrl = config('app.url');
         $appHost = parse_url(is_string($appUrl) ? $appUrl : '', PHP_URL_HOST);
@@ -120,7 +156,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
                     $query->orWhereNull('domain');
                 }
             })
-            ->exists();
+            ->first();
     }
 
     private function configString(string $key, string $default): string
@@ -130,15 +166,28 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         return is_string($value) ? $value : $default;
     }
 
-    private function payloadPath(FrontendRenderProfile $profile): string
+    private function scriptPath(): string
     {
-        return sprintf('capell/frontend-optimizer/payloads/%s.json', $profile->hash);
+        $configuredPath = config('capell-frontend-optimizer.playwright.script');
+
+        return is_string($configuredPath) && $configuredPath !== ''
+            ? $configuredPath
+            : dirname(__DIR__, 2) . '/resources/js/generate-critical-css.mjs';
+    }
+
+    private function payloadPath(FrontendCriticalCssArtifact $artifact): string
+    {
+        return sprintf('capell/frontend-optimizer/payloads/%s.json', $artifact->hash);
     }
 
     /** @return array<int, string> */
-    private function eligibleStylesheetPaths(FrontendRenderProfile $profile): array
+    private function eligibleStylesheetPaths(FrontendCriticalCssArtifact $artifact): array
     {
-        $assets = $profile->signature['assets'] ?? [];
+        if ($artifact->scope === OptimizationScope::Site->value) {
+            return [];
+        }
+
+        $assets = $artifact->signature['assets'] ?? [];
 
         if (! is_array($assets)) {
             return [];
@@ -151,6 +200,18 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             ->filter(static fn (string $path): bool => $path !== '')
             ->values()
             ->all();
+    }
+
+    /** @return array<int, string> */
+    private function coverageUrls(FrontendCriticalCssArtifact $artifact): array
+    {
+        $urls = $artifact->signature['urls'] ?? [];
+
+        if (! is_array($urls)) {
+            return [];
+        }
+
+        return array_values(array_filter($urls, static fn (mixed $url): bool => is_string($url) && $url !== ''));
     }
 
     /** @param array<string, mixed> $asset */

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Data\PruneRenderProfilesResultData;
+use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
@@ -42,6 +43,21 @@ final class PruneRenderProfilesAction
                 $profile->delete();
                 $deletedProfiles++;
             }
+
+            foreach ($this->orphanedArtifactsOlderThan($cutoff)->get() as $artifact) {
+                if (! $artifact instanceof FrontendCriticalCssArtifact) {
+                    continue;
+                }
+
+                if (is_string($artifact->critical_css_path)
+                    && $artifact->critical_css_path !== ''
+                    && $this->filesystems->disk('local')->exists($artifact->critical_css_path)) {
+                    $this->filesystems->disk('local')->delete($artifact->critical_css_path);
+                    $deletedFiles++;
+                }
+
+                $artifact->delete();
+            }
         }
 
         return new PruneRenderProfilesResultData(
@@ -74,7 +90,7 @@ final class PruneRenderProfilesAction
     {
         $paths = array_filter([
             $this->manifestPath($profile),
-            $profile->critical_css_path,
+            $profile->critical_css_artifact_id === null ? $profile->critical_css_path : null,
         ], static fn (?string $path): bool => is_string($path) && $path !== '');
 
         $deletedFiles = 0;
@@ -87,6 +103,15 @@ final class PruneRenderProfilesAction
         }
 
         return $deletedFiles;
+    }
+
+    /** @return Builder<FrontendCriticalCssArtifact> */
+    private function orphanedArtifactsOlderThan(CarbonImmutable $cutoff): Builder
+    {
+        return FrontendCriticalCssArtifact::query()
+            ->whereDoesntHave('renderProfiles')
+            ->where('updated_at', '<', $cutoff)
+            ->orderBy('id');
     }
 
     private function manifestPath(FrontendRenderProfile $profile): ?string

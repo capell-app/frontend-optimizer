@@ -38,7 +38,7 @@ it('renders only profile assets and inline critical css when available', functio
 
     $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
-    expect($html)->toContain('<style data-critical-css>body { margin: 0; }' . PHP_EOL . '.hero { display: grid; }</style>')
+    expect($html)->toContain('<style data-critical-css="' . $profile->hash . '">body { margin: 0; }' . PHP_EOL . '.hero { display: grid; }</style>')
         ->and($html)->toContain('<link rel="stylesheet" href="/build/base.css">')
         ->and($html)->toContain('<link rel="preload" as="style" href="/build/carousel.css"')
         ->and($html)->toContain('<script type="module" defer src="/build/carousel.js"></script>')

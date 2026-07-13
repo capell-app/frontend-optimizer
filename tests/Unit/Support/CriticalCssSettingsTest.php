@@ -38,7 +38,7 @@ it('normalizes critical css settings from persisted settings values', function (
         ])
         ->and($settings->foldMultiplier())->toBe(0.1)
         ->and($settings->extraFoldPixels())->toBe(0)
-        ->and($settings->playwrightWaitStrategy())->toBe('networkidle')
+        ->and($settings->playwrightWaitStrategy())->toBe('domcontentloaded')
         ->and($settings->playwrightTimeout())->toBe(1)
         ->and($settings->maxInlineCssBytes())->toBe(1);
 });

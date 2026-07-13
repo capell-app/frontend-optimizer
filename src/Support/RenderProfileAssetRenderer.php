@@ -30,14 +30,31 @@ class RenderProfileAssetRenderer
 
         if ($this->shouldInlineCriticalCss($profile)) {
             $hasInlineCriticalCss = true;
-            $html[] = '<style data-critical-css>' . $this->escapeStyleContents($this->criticalCssContents($profile)) . '</style>';
+            $artifactHash = $this->criticalCssProfileHash($profile);
+            $html[] = '<style data-critical-css="' . $this->escape($artifactHash) . '">' . $this->escapeStyleContents($this->criticalCssContents($profile)) . '</style>';
         }
 
+        $assetHtml = [];
         foreach ($this->assetsFromProfile($profile) as $asset) {
-            $html[] = $this->renderAsset($asset, $hasInlineCriticalCss);
+            $assetHtml[] = $this->renderAsset($asset, $hasInlineCriticalCss);
         }
+
+        if ($hasInlineCriticalCss || array_filter($assetHtml, static fn (string $tag): bool => $tag !== '') !== []) {
+            $html[] = '<meta name="critical-css-profile" content="' . ($hasInlineCriticalCss ? $this->escape($this->criticalCssProfileHash($profile)) : '') . '">';
+        }
+
+        $html = [...$html, ...$assetHtml];
 
         return new HtmlString(implode(PHP_EOL, array_filter($html, static fn (string $tag): bool => $tag !== '')));
+    }
+
+    private function criticalCssProfileHash(FrontendRenderProfile $profile): string
+    {
+        if (! $profile->relationLoaded('criticalCssArtifact')) {
+            return $profile->hash;
+        }
+
+        return $profile->criticalCssArtifact?->hash ?? $profile->hash;
     }
 
     /**
@@ -193,6 +210,10 @@ class RenderProfileAssetRenderer
             return '';
         }
 
+        $navigateOnce = $this->stringValue($asset, 'handle') === 'frontend-optimizer:critical-css-navigation'
+            ? ' data-navigate-once'
+            : '';
+
         return match ($strategy) {
             AssetLoadingStrategy::Blocking => sprintf('<script src="%s"></script>', $src),
             AssetLoadingStrategy::Interaction => $this->renderIdleScript($src),
@@ -200,7 +221,7 @@ class RenderProfileAssetRenderer
             AssetLoadingStrategy::Lazy,
             AssetLoadingStrategy::Critical,
             AssetLoadingStrategy::Preload,
-            AssetLoadingStrategy::Deferred => sprintf('<script type="module" defer src="%s"></script>', $src),
+            AssetLoadingStrategy::Deferred => sprintf('<script type="module" defer src="%s"%s></script>', $src, $navigateOnce),
         };
     }
 

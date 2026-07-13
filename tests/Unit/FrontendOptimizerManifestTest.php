@@ -8,13 +8,18 @@ use Capell\Core\Contracts\Extensions\RegistersExtensionSetting;
 use Capell\Core\Contracts\Extensions\RunsScheduledExtensionJob;
 use Capell\FrontendOptimizer\Console\Commands\PruneRenderProfilesCommand;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
+use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExtender;
+use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerPageSchemaExtender;
+use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerSiteSchemaExtender;
 use Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerConfiguratorContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerConsoleCommandsContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerHealthContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerModelsContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerRetentionScheduleContribution;
+use Capell\FrontendOptimizer\Manifest\FrontendOptimizerSchemaExtendersContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerSettingsContribution;
+use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
@@ -86,6 +91,9 @@ it('declares render profile cache invalidation metadata for generated critical c
     expect($invalidationSources)->toContain([
         'model' => FrontendRenderProfile::class,
         'events' => ['updated'],
+    ])->toContain([
+        'model' => FrontendCriticalCssArtifact::class,
+        'events' => ['updated'],
     ]);
 });
 
@@ -102,6 +110,7 @@ it('declares the optimizer tables surfaced by the runtime provider', function ()
     expect(data_get($manifest, 'database.migrations'))->toBeTrue()
         ->and(data_get($manifest, 'database.settings'))->toBeTrue()
         ->and(data_get($manifest, 'database.requiredTables'))->toBe([
+            'frontend_critical_css_artifacts',
             'frontend_render_profiles',
             'frontend_optimization_runs',
         ]);
@@ -121,8 +130,18 @@ it('declares shipped admin configurator and operational contribution metadata', 
             'type' => 'model',
             'class' => FrontendOptimizerModelsContribution::class,
             'modelClasses' => [
+                FrontendCriticalCssArtifact::class,
                 FrontendRenderProfile::class,
                 FrontendOptimizationRun::class,
+            ],
+        ])
+        ->and($contributes)->toContain([
+            'type' => 'schema-extender',
+            'class' => FrontendOptimizerSchemaExtendersContribution::class,
+            'extenderClasses' => [
+                FrontendOptimizerPageSchemaExtender::class,
+                FrontendOptimizerLayoutSchemaExtender::class,
+                FrontendOptimizerSiteSchemaExtender::class,
             ],
         ])
         ->and($contributes)->toContain([
@@ -153,6 +172,7 @@ it('declares shipped admin configurator and operational contribution metadata', 
         ->and(data_get($manifest, 'contributionTraceability.deferredContributions'))->toBe([])
         ->and(class_implements(FrontendOptimizerConfiguratorContribution::class))->toContain(ExtensionContribution::class)
         ->and(class_implements(FrontendOptimizerModelsContribution::class))->toContain(ExtensionContribution::class)
+        ->and(class_implements(FrontendOptimizerSchemaExtendersContribution::class))->toContain(ExtensionContribution::class)
         ->and(class_implements(FrontendOptimizerConsoleCommandsContribution::class))->toContain(ExtensionContribution::class)
         ->and(class_implements(FrontendOptimizerRetentionScheduleContribution::class))->toContain(RunsScheduledExtensionJob::class)
         ->and(class_implements(FrontendOptimizerSettingsContribution::class))->toContain(RegistersExtensionSetting::class)

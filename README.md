@@ -6,7 +6,7 @@
 
 Frontend Optimizer is an **Available**, **Schema-owning** Capell package in the **Capell Operations** product group. It ships as `capell-app/frontend-optimizer` and extends these surfaces: admin, console, frontend.
 
-Frontend Optimizer speeds up your public Capell site by inlining the exact above-the-fold CSS each layout needs and deferring everything else, so visitors see styled content sooner and your Core Web Vitals improve. Unlike source-scanning tools, it generates critical CSS from your pages as a real browser renders them - Layout Builder content, theme markup, render hooks, and responsive styles all included - across mobile and desktop viewports. Generation runs on your queue, never in the public response, and falls back safely to standard stylesheet delivery until critical CSS exists. Per-layout render profiles mean equivalent pages reuse one optimized result, and page types you don't want to optimize can opt out with a single toggle.
+Frontend Optimizer generates above-the-fold CSS from real published Capell pages across mobile, desktop, light, and dark rendering. Site-wide coverage is the safe default, with inherited site, layout, and page overrides. Generation runs on the queue after the first public visit, never blocks the response, and keeps the full stylesheet blocking until a fresh artifact exists. Livewire navigation removes obsolete critical styles as pages change.
 
 After install, admins get package-owned management surfaces and public users may see package-owned frontend output or routes.
 
@@ -60,7 +60,7 @@ Screenshot contract: `docs/screenshots.json`.
 
 ## Data Model
 
-- Required tables: `frontend_render_profiles`, `frontend_optimization_runs`.
+- Required tables: `frontend_critical_css_artifacts`, `frontend_render_profiles`, `frontend_optimization_runs`.
 - Models: `FrontendOptimizationRun`, `FrontendRenderProfile`.
 - Migration files: `2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`.
 - Migration impact: run host migrations through the package install flow before opening package surfaces.

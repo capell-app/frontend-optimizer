@@ -197,9 +197,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
 
     public function generatorScriptExists(): bool
     {
-        $script = config('capell-frontend-optimizer.playwright.script');
-
-        return is_string($script) && $script !== '' && is_file($script);
+        return is_file($this->generatorScriptPath());
     }
 
     public function playwrightDependencyIsDeclared(): bool
@@ -280,6 +278,15 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
         $nodeBinary = config('capell-frontend-optimizer.playwright.node_binary', 'node');
 
         return is_string($nodeBinary) && $nodeBinary !== '' ? $nodeBinary : 'node';
+    }
+
+    private function generatorScriptPath(): string
+    {
+        $script = config('capell-frontend-optimizer.playwright.script');
+
+        return is_string($script) && $script !== ''
+            ? $script
+            : $this->packagePath('resources/js/generate-critical-css.mjs');
     }
 
     private function packagePath(string $path): string

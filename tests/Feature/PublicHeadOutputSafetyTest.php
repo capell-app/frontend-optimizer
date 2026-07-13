@@ -38,8 +38,16 @@ it('keeps optimized public head output safe for anonymous and non-admin visitors
     Blade::render('<x-capell::app.head :livewire-enabled="false" />');
 
     $profile = FrontendRenderProfile::query()->sole();
+    $artifact = $profile->criticalCssArtifact()->firstOrFail();
+    $artifact->forceFill([
+        'critical_css_path' => 'capell/frontend-optimizer/critical-css/public-head.css',
+        'generated_at' => now(),
+        'status' => 'generated',
+    ])->save();
     $profile->forceFill([
         'critical_css_path' => 'capell/frontend-optimizer/critical-css/public-head.css',
+        'generated_at' => now(),
+        'status' => 'generated',
     ])->save();
 
     Storage::disk('local')->put('capell/frontend-optimizer/critical-css/public-head.css', '.hero { display: grid; }');
@@ -47,6 +55,8 @@ it('keeps optimized public head output safe for anonymous and non-admin visitors
     $html = Blade::render('<x-capell::app.head :livewire-enabled="false" />');
 
     expect($html)
+        ->toContain('data-critical-css')
+        ->toContain('/vendor/capell-frontend-optimizer/critical-css-navigation.js')
         ->toContain('theme.css')
         ->toContain('requestIdleCallback')
         ->not->toContain($profile->hash)
@@ -54,7 +64,6 @@ it('keeps optimized public head output safe for anonymous and non-admin visitors
         ->not->toContain('profile_hash')
         ->not->toContain('render_profile_id')
         ->not->toContain('frontend_optimizer')
-        ->not->toContain('capell-frontend-optimizer')
         ->not->toContain('capell-app/theme-foundation')
         ->not->toContain('/admin')
         ->not->toContain('signed')

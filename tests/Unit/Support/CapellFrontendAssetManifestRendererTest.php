@@ -12,14 +12,16 @@ use Capell\Frontend\Data\FrontendAssetManifestData;
 use Capell\Frontend\Data\FrontendAssetRequirementData;
 use Capell\Frontend\Data\FrontendRuntimeManifestData;
 use Capell\Frontend\Enums\RenderingStrategyEnum;
+use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
+use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CapellFrontendAssetManifestRenderer;
 use Capell\FrontendOptimizer\Tests\Fixtures\HintedFrontendAssetRequirementData;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 
-it('converts a Capell manifest into a layout scoped optimizer profile', function (): void {
+it('converts a Capell manifest into a site scoped optimizer profile', function (): void {
     Storage::fake('local');
     Bus::fake();
     config()->set('capell-frontend.asset_build_tool', 'public');
@@ -34,20 +36,20 @@ it('converts a Capell manifest into a layout scoped optimizer profile', function
     /** @var list<array{handle: string, critical_eligible?: bool, loading_strategy?: string, slot?: string}> $assets */
     $assets = $profile->signature['assets'];
     $runtimeAsset = collect($assets)->firstWhere('handle', 'theme-foundation:runtime');
-    $firstAsset = $assets[0];
+    $firstAsset = collect($assets)->firstWhere('handle', 'theme-foundation:css');
     $signature = $profile->signature;
     throw_unless(is_array($signature), RuntimeException::class, 'Expected render profile signature.');
     $signatureContext = $signature['context'] ?? null;
     throw_unless(is_array($signatureContext), RuntimeException::class, 'Expected render profile context signature.');
-    $signatureLayout = $signatureContext['layout'] ?? null;
+    $signatureSite = $signatureContext['site'] ?? null;
     $signatureTheme = $signatureContext['theme'] ?? null;
-    throw_unless(is_array($signatureLayout), RuntimeException::class, 'Expected render profile layout signature.');
+    throw_unless(is_array($signatureSite), RuntimeException::class, 'Expected render profile site signature.');
     throw_unless(is_array($signatureTheme), RuntimeException::class, 'Expected render profile theme signature.');
 
-    expect($firstAsset)->toHaveKeys(['critical_eligible', 'loading_strategy', 'slot']);
+    expect($firstAsset)->toBeArray()->toHaveKeys(['critical_eligible', 'loading_strategy', 'slot']);
     expect($runtimeAsset)->not->toBeNull();
 
-    assert(isset($firstAsset['critical_eligible'], $firstAsset['loading_strategy'], $firstAsset['slot']));
+    assert(is_array($firstAsset) && isset($firstAsset['critical_eligible'], $firstAsset['loading_strategy'], $firstAsset['slot']));
     assert(is_array($runtimeAsset) && isset($runtimeAsset['loading_strategy']));
 
     expect($html)
@@ -57,10 +59,11 @@ it('converts a Capell manifest into a layout scoped optimizer profile', function
         ->toContain('capell-theme-foundation')
         ->toContain('capell-frontend.js')
         ->not->toContain('capell-app/theme-foundation')
-        ->and($profile->scope)->toBe('layout')
+        ->and($profile->scope)->toBe('site')
         ->and($profile->label)->toBe($context->layout?->key . ' / ' . $context->theme?->key)
         ->and($signatureContext)->not->toHaveKey('page')
-        ->and($signatureLayout['id'])->toBe($context->layout?->getKey())
+        ->and($signatureContext)->not->toHaveKey('layout')
+        ->and($signatureSite['id'])->toBe($context->site?->getKey())
         ->and($signatureTheme['id'])->toBe($context->theme?->getKey())
         ->and($firstAsset['handle'])->toBe('theme-foundation:css')
         ->and($firstAsset['critical_eligible'])->toBeTrue()
@@ -82,8 +85,11 @@ it('inlines generated critical css and defers the full Foundation stylesheet', f
     resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context);
 
     $profile = FrontendRenderProfile::query()->sole();
-    $profile->forceFill([
+    $artifact = $profile->criticalCssArtifact;
+    throw_unless($artifact instanceof FrontendCriticalCssArtifact, RuntimeException::class, 'Expected critical CSS artifact.');
+    $artifact->forceFill([
         'critical_css_path' => 'capell/frontend-optimizer/critical-css/foundation.css',
+        'status' => 'generated',
     ])->save();
 
     Storage::disk('local')->put('capell/frontend-optimizer/critical-css/foundation.css', '.hero { display: grid; }');
@@ -91,7 +97,7 @@ it('inlines generated critical css and defers the full Foundation stylesheet', f
     $html = resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context)->toHtml();
 
     expect($html)
-        ->toContain('<style data-critical-css>body { margin: 0; }' . PHP_EOL . '.hero { display: grid; }</style>')
+        ->toContain('<style data-critical-css="' . $artifact->hash . '">body { margin: 0; }' . PHP_EOL . '.hero { display: grid; }</style>')
         ->toContain('<link rel="stylesheet" href="http://localhost/build/resources/css/capell/frontend.css" media="print" onload="this.media=\'all\'">')
         ->toContain('<noscript><link rel="stylesheet" href="http://localhost/build/resources/css/capell/frontend.css"></noscript>')
         ->not->toContain('editor')
@@ -228,6 +234,32 @@ it('reuses the profile hash for equivalent layout and theme asset graphs', funct
 
     expect($secondHash)->toBe($firstHash)
         ->and(FrontendRenderProfile::query()->count())->toBe(1);
+});
+
+it('resolves page layout and site scope overrides from model metadata', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('capell-frontend.asset_build_tool', 'public');
+    config()->set('queue.default', 'database');
+    config()->set('capell-frontend-optimizer.scope', OptimizationScope::RenderProfile->value);
+
+    $context = optimizerRendererContext();
+    $context->site?->forceFill([
+        'meta' => ['frontend_optimizer' => ['profile_scope' => OptimizationScope::Site->value]],
+    ])->save();
+    $context->layout?->forceFill([
+        'meta' => ['frontend_optimizer' => ['profile_scope' => OptimizationScope::Layout->value]],
+    ])->save();
+    $context->page?->forceFill([
+        'meta' => ['frontend_optimizer' => ['profile_scope' => OptimizationScope::PageUrl->value]],
+    ])->save();
+
+    resolve(CapellFrontendAssetManifestRenderer::class)->render(optimizerRendererManifest(), $context);
+
+    $profile = FrontendRenderProfile::query()->sole();
+
+    expect($profile->scope)->toBe(OptimizationScope::PageUrl->value)
+        ->and(data_get($profile->signature, 'context.url'))->toBe('http://localhost');
 });
 
 function optimizerRendererContext(): FrontendAssetContextData

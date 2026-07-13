@@ -15,7 +15,7 @@ final class FrontendOptimizerSettings extends Settings implements SettingsContra
 
     public bool $automatic_generation = true;
 
-    public string $profile_scope = OptimizationScope::Layout->value;
+    public string $profile_scope = OptimizationScope::Site->value;
 
     /** @var array<int|string, string> */
     public array $viewports = [
@@ -27,7 +27,7 @@ final class FrontendOptimizerSettings extends Settings implements SettingsContra
 
     public int $extra_fold_pixels = 0;
 
-    public string $playwright_wait_strategy = 'networkidle';
+    public string $playwright_wait_strategy = 'domcontentloaded';
 
     public int $playwright_timeout = 120;
 

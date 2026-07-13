@@ -4,7 +4,8 @@
     "author": "capell",
     "type": "module",
     "scripts": {
-        "build": "node --check resources/js/generate-critical-css.mjs",
+        "build": "node --check resources/js/generate-critical-css.mjs && node --check resources/dist/critical-css-navigation.js",
+        "test": "node --test tests/JavaScript/*.test.mjs",
         "playwright:install": "playwright install chromium"
     },
     "dependencies": {

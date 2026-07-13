@@ -1,0 +1,226 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Capell\FrontendOptimizer\Actions;
+
+use Capell\Core\Models\Layout;
+use Capell\Core\Models\Page;
+use Capell\Core\Models\PageUrl;
+use Capell\Frontend\Data\FrontendAssetContextData;
+use Capell\FrontendOptimizer\Data\CriticalCssCoverageData;
+use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Lorisleiva\Actions\Concerns\AsAction;
+use Throwable;
+
+/** @method static CriticalCssCoverageData run(FrontendAssetContextData $context, OptimizationScope $scope, string $currentUrl) */
+final class ResolveCriticalCssCoverageAction
+{
+    use AsAction;
+
+    public function handle(
+        FrontendAssetContextData $context,
+        OptimizationScope $scope,
+        string $currentUrl,
+    ): CriticalCssCoverageData {
+        if ($scope !== OptimizationScope::Site || $context->site === null) {
+            return new CriticalCssCoverageData([$this->normalizeUrl($currentUrl)], []);
+        }
+
+        $candidates = PageUrl::query()
+            ->where('site_id', $context->site->getKey())
+            ->where('status', true)
+            ->whereNull('type')
+            ->with([
+                'pageable' => static fn (MorphTo $morphTo): MorphTo => $morphTo->morphWith([
+                    Page::class => ['blueprint.roleRestrictions'],
+                ]),
+                'siteDomain',
+            ])
+            ->orderBy('id')
+            ->get()
+            ->filter(static fn (PageUrl $pageUrl): bool => $pageUrl->pageable instanceof Model)
+            ->map(function (PageUrl $pageUrl) use ($currentUrl): ?array {
+                $pageable = $pageUrl->pageable;
+
+                if (! $pageable instanceof Model
+                    || ! $this->isPubliclyEligible($pageable)
+                    || $this->generationDisabled($pageable)) {
+                    return null;
+                }
+
+                try {
+                    $url = $this->publicUrl($pageUrl, $currentUrl);
+                } catch (Throwable) {
+                    return null;
+                }
+
+                return [
+                    'id' => $pageUrl->getKey(),
+                    'pageable_id' => $pageable->getKey(),
+                    'pageable_type' => $pageable->getMorphClass(),
+                    'layout_id' => $pageable->getAttribute('layout_id'),
+                    'canonical' => $this->isCanonicalRepresentative($pageable),
+                    'updated_at' => $pageable->getAttribute('updated_at')?->toISOString(),
+                    'unique' => $this->usesUniqueArtifact($pageable),
+                    'url' => $url,
+                ];
+            })
+            ->filter()
+            ->values();
+
+        $layouts = Layout::query()
+            ->whereKey($candidates->pluck('layout_id')->filter()->unique()->all())
+            ->get()
+            ->keyBy(static fn (Layout $layout): int|string => $layout->getKey());
+
+        $candidates = $candidates->map(function (array $candidate) use ($layouts): array {
+            $layout = $layouts->get($candidate['layout_id']);
+            $candidate['layout_updated_at'] = $layout?->updated_at?->toISOString();
+            $candidate['render_shape'] = $this->renderShape($candidate['pageable_type'], $layout);
+
+            return $candidate;
+        });
+
+        $representatives = $candidates
+            ->groupBy(static fn (array $candidate): string => $candidate['render_shape'])
+            ->map(static fn ($group): array => $group
+                ->sortBy([
+                    [static fn (array $candidate): int => $candidate['canonical'] === true ? 0 : 1, 'asc'],
+                    ['id', 'asc'],
+                ])
+                ->first())
+            ->values();
+        $uniquePages = $candidates->filter(static fn (array $candidate): bool => $candidate['unique'] === true);
+        $coverage = $representatives
+            ->merge($uniquePages)
+            ->unique('url')
+            ->sortBy('url')
+            ->values();
+        $currentUrlIsKnown = $candidates
+            ->pluck('url')
+            ->map(fn (string $url): string => $this->normalizeUrl($url))
+            ->contains($this->normalizeUrl($currentUrl));
+        $urls = collect($currentUrlIsKnown ? [] : [$currentUrl])
+            ->merge($coverage->pluck('url'))
+            ->map(fn (string $url): string => $this->normalizeUrl($url))
+            ->unique()
+            ->values()
+            ->all();
+
+        return new CriticalCssCoverageData(
+            urls: $urls,
+            fingerprint: $coverage
+                ->map(static fn (array $candidate): array => [
+                    'layout_id' => is_numeric($candidate['layout_id']) ? (int) $candidate['layout_id'] : null,
+                    'layout_updated_at' => is_string($candidate['layout_updated_at']) ? $candidate['layout_updated_at'] : null,
+                    'pageable_id' => is_numeric($candidate['pageable_id']) ? (int) $candidate['pageable_id'] : null,
+                    'pageable_type' => (string) $candidate['pageable_type'],
+                    'render_shape' => (string) $candidate['render_shape'],
+                    'updated_at' => is_string($candidate['updated_at']) ? $candidate['updated_at'] : null,
+                    'url' => (string) $candidate['url'],
+                ])
+                ->all(),
+        );
+    }
+
+    private function generationDisabled(Model $pageable): bool
+    {
+        return data_get($pageable->getAttribute('meta'), 'frontend_optimizer.disable_critical_css') === true;
+    }
+
+    private function isPubliclyEligible(Model $pageable): bool
+    {
+        if (method_exists($pageable, 'isPending') && $pageable->isPending()) {
+            return false;
+        }
+
+        if (method_exists($pageable, 'isExpired') && $pageable->isExpired()) {
+            return false;
+        }
+
+        if (! $pageable instanceof Page) {
+            return true;
+        }
+
+        $blueprint = $pageable->blueprint;
+
+        return $blueprint->status === true
+            && data_get($blueprint->meta, 'accessible') !== false
+            && ! $blueprint->isRoleRestricted();
+    }
+
+    private function usesUniqueArtifact(Model $pageable): bool
+    {
+        return data_get($pageable->getAttribute('meta'), 'frontend_optimizer.unique_critical_css') === true;
+    }
+
+    private function isCanonicalRepresentative(Model $pageable): bool
+    {
+        return data_get($pageable->getAttribute('meta'), 'frontend_optimizer.canonical_critical_css') === true;
+    }
+
+    private function normalizeUrl(string $url): string
+    {
+        $parts = parse_url($url);
+
+        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host'])) {
+            return rtrim($url, '/') ?: $url;
+        }
+
+        $port = isset($parts['port']) ? ':' . $parts['port'] : '';
+        $path = isset($parts['path']) ? '/' . ltrim($parts['path'], '/') : '';
+        $normalized = rtrim($parts['scheme'] . '://' . $parts['host'] . $port . $path, '/');
+
+        return $normalized !== '' ? $normalized : $parts['scheme'] . '://' . $parts['host'] . $port;
+    }
+
+    private function publicUrl(PageUrl $pageUrl, string $currentUrl): string
+    {
+        $parts = parse_url($currentUrl);
+
+        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host'])) {
+            return $pageUrl->full_url;
+        }
+
+        $port = isset($parts['port']) ? ':' . $parts['port'] : '';
+        $path = '/' . ltrim((string) $pageUrl->url, '/');
+
+        return $parts['scheme'] . '://' . $parts['host'] . $port . rtrim($path, '/');
+    }
+
+    private function renderShape(string $pageableType, ?Layout $layout): string
+    {
+        $signature = [
+            'containers' => $this->structuralValue($layout?->getAttribute('containers')),
+            'layout_file' => data_get($layout?->getAttribute('meta'), 'layout_file'),
+            'master_file' => data_get($layout?->getAttribute('meta'), 'master_file'),
+            'pageable_type' => $pageableType,
+        ];
+
+        return hash('sha256', json_encode($signature, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
+
+    private function structuralValue(mixed $value, ?string $key = null): mixed
+    {
+        if (! is_array($value)) {
+            return $key !== null && preg_match('/(^|_)(component|handle|key|type|view)$/', $key) === 1
+                ? $value
+                : null;
+        }
+
+        $shape = [];
+
+        foreach ($value as $entryKey => $entry) {
+            $normalized = $this->structuralValue($entry, is_string($entryKey) ? $entryKey : null);
+
+            if ($normalized !== null && $normalized !== []) {
+                $shape[$entryKey] = $normalized;
+            }
+        }
+
+        return array_is_list($value) ? array_values($shape) : $shape;
+    }
+}

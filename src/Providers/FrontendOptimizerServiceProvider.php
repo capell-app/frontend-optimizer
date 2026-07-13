@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Providers;
 
+use Capell\Admin\Contracts\Extenders\LayoutSchemaExtender;
+use Capell\Admin\Contracts\Extenders\PageSchemaExtender;
+use Capell\Admin\Contracts\Extenders\SiteSchemaExtender;
 use Capell\Admin\Data\AdminSurfaceContributionData;
 use Capell\Admin\Data\Extensions\ExtensionManagementSurfaceData;
 use Capell\Admin\Enums\ConfiguratorTypeEnum;
@@ -17,8 +20,12 @@ use Capell\FrontendOptimizer\Actions\RenderProfileAssetsAction;
 use Capell\FrontendOptimizer\Console\Commands\PruneRenderProfilesCommand;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
+use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExtender;
+use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerPageSchemaExtender;
+use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerSiteSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Settings\FrontendOptimizerSettingsSchema;
 use Capell\FrontendOptimizer\Listeners\CaptureCriticalCssPageTypeOptOut;
+use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\CapellFrontendAssetManifestRenderer;
@@ -39,12 +46,14 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
     {
         $package
             ->name(self::$name)
+            ->hasAssets()
             ->hasConfigFile('capell-frontend-optimizer')
             ->hasTranslations()
             ->hasCommand(PruneRenderProfilesCommand::class)
             ->hasMigrations([
                 '2026_05_10_190851_01_create_frontend_optimizer_tables',
                 '2026_07_10_000002_encrypt_frontend_optimizer_run_messages',
+                '2026_07_13_000001_create_frontend_critical_css_artifacts_table',
             ]);
     }
 
@@ -95,6 +104,10 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
 
     private function registerAdminSurface(): void
     {
+        $this->app->tag(FrontendOptimizerPageSchemaExtender::class, PageSchemaExtender::TAG);
+        $this->app->tag(FrontendOptimizerLayoutSchemaExtender::class, LayoutSchemaExtender::TAG);
+        $this->app->tag(FrontendOptimizerSiteSchemaExtender::class, SiteSchemaExtender::TAG);
+
         CapellAdmin::contributeToAdminSurface(AdminSurfaceContributionData::configurator(
             class: FrontendOptimizerPageTypeConfigurator::class,
             group: ConfiguratorTypeEnum::Blueprint->value,
@@ -109,6 +122,7 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
         }
 
         $registry = $this->app->make(CacheInvalidationRegistry::class);
+        $registry->registerDependency(FrontendCriticalCssArtifact::class, 'frontend-optimizer-*');
         $registry->registerDependency(FrontendRenderProfile::class, 'frontend-optimizer-*');
     }
 }

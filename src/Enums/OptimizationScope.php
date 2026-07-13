@@ -6,6 +6,8 @@ namespace Capell\FrontendOptimizer\Enums;
 
 enum OptimizationScope: string
 {
+    case Site = 'site';
+
     case Layout = 'layout';
     case RenderProfile = 'render_profile';
     case PageUrl = 'page_url';

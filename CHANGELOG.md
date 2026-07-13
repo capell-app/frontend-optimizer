@@ -4,6 +4,10 @@ All notable changes to `capell-app/frontend-optimizer` will be documented in thi
 
 ## Unreleased
 
+- Added shared, content-addressed critical CSS artifacts with site-wide coverage and inherited site/layout/page scope overrides.
+- Added deterministic canonical and unique coverage-page controls, mobile/desktop plus light/dark extraction, and safe first-visit blocking CSS fallback.
+- Added package-owned Livewire navigation cleanup so obsolete critical styles do not survive head merges.
+
 - Prepared package metadata and documentation for ongoing Capell 0.0.x package work.
 - Deepened `FrontendOptimizerHealthCheck` with translated diagnostics for manifest storage, critical-CSS storage, Node/script/Playwright generator readiness, renderer binding, and queue-driver safety.
 - Added a real public head-render safety test covering anonymous and signed-in non-admin visitors through the optimizer-bound frontend asset manifest renderer.

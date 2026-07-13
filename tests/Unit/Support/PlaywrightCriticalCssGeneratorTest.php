@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use Capell\Core\Models\SiteDomain;
-use Capell\FrontendOptimizer\Actions\PersistRenderProfileAction;
-use Capell\FrontendOptimizer\Actions\ResolveRenderProfileAction;
+use Capell\FrontendOptimizer\Actions\PersistCriticalCssArtifactAction;
+use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactAction;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
@@ -33,30 +33,31 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
     SiteDomain::factory()->create(['domain' => 'example.com', 'scheme' => 'https']);
 
-    $profileData = ResolveRenderProfileAction::run(
+    $assetSets = [
+        FrontendAssetSet::make()
+            ->css(
+                handle: 'hero',
+                path: '/build/hero.css',
+                loadingStrategy: AssetLoadingStrategy::Critical,
+                slot: AssetSlot::AboveFold,
+                criticalEligible: true,
+            )
+            ->css(
+                handle: 'footer',
+                path: '/build/footer.css',
+                loadingStrategy: AssetLoadingStrategy::Lazy,
+                slot: AssetSlot::BelowFold,
+            )
+            ->js('carousel', '/build/carousel.js', AssetLoadingStrategy::Deferred),
+    ];
+    $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
         scope: OptimizationScope::Layout,
         context: ['layout' => 'landing'],
-        assetSets: [
-            FrontendAssetSet::make()
-                ->css(
-                    handle: 'hero',
-                    path: '/build/hero.css',
-                    loadingStrategy: AssetLoadingStrategy::Critical,
-                    slot: AssetSlot::AboveFold,
-                    criticalEligible: true,
-                )
-                ->css(
-                    handle: 'footer',
-                    path: '/build/footer.css',
-                    loadingStrategy: AssetLoadingStrategy::Lazy,
-                    slot: AssetSlot::BelowFold,
-                )
-                ->js('carousel', '/build/carousel.js', AssetLoadingStrategy::Deferred),
-        ],
-    );
-    $profile = PersistRenderProfileAction::run($profileData);
+        assetSets: $assetSets,
+        urls: ['https://example.com/', 'https://example.com/pricing'],
+    ));
 
-    $criticalCssPath = resolve(PlaywrightCriticalCssGenerator::class)->generate($profile, 'https://example.com');
+    $criticalCssPath = resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact);
     $payload = json_decode(
         (string) Storage::disk('local')->get($criticalCssPath . '.payload.json'),
         true,
@@ -64,23 +65,52 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
     );
 
     expect($payload['eligible_stylesheet_paths'])->toBe(['/build/hero.css']);
+    expect($payload['color_schemes'])->toBe(['light', 'dark']);
+    expect(array_column($payload['targets'], 'url'))->toBe(['https://example.com', 'https://example.com/pricing']);
     expect($payload['render_options'])->toMatchArray([
         'extra_fold_pixels' => 0,
         'fold_multiplier' => 1.0,
-        'wait_strategy' => 'networkidle',
+        'wait_strategy' => 'domcontentloaded',
     ]);
     expect($payload['max_inline_css_bytes'])->toBe(20000);
 });
 
 it('rejects an unregistered critical CSS generation target before launching a browser', function (): void {
-    $profile = PersistRenderProfileAction::run(ResolveRenderProfileAction::run(
+    $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
         scope: OptimizationScope::Layout,
         context: ['layout' => 'landing'],
         assetSets: [],
+        urls: ['http://127.0.0.1:8080/'],
     ));
 
-    expect(fn (): string => resolve(PlaywrightCriticalCssGenerator::class)->generate($profile, 'http://127.0.0.1:8080'))
+    expect(fn (): string => resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact))
         ->toThrow(InvalidArgumentException::class, 'enabled registered site domain');
+});
+
+it('allows an explicitly enabled registered private target for local generation', function (): void {
+    $scriptPath = storage_path('app/frontend-optimizer-test/private-target.mjs');
+    File::ensureDirectoryExists(dirname($scriptPath));
+    File::put($scriptPath, <<<'JS_WRAP'
+    import fs from 'node:fs/promises';
+
+    const [, outputPath] = process.argv.slice(2);
+    await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, { recursive: true });
+    await fs.writeFile(outputPath, 'body{}\n');
+    JS_WRAP);
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+    config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+    config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
+    SiteDomain::factory()->create(['domain' => '127.0.0.1', 'scheme' => 'http']);
+
+    $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
+        scope: OptimizationScope::Site,
+        context: ['site' => 1],
+        assetSets: [],
+        urls: ['http://127.0.0.1'],
+    ));
+
+    expect(resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact))
+        ->toEndWith($artifact->hash . '.css');
 });
 
 function frontendOptimizerSupportNodeBinary(): string

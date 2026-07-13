@@ -8,14 +8,21 @@ use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
- * @method static OptimizationScope run(?OptimizationScope $layoutScope = null, ?OptimizationScope $siteScope = null)
+ * @method static OptimizationScope run(?OptimizationScope $layoutScope = null, ?OptimizationScope $siteScope = null, ?OptimizationScope $pageScope = null)
  */
 class ResolveOptimizationScopeAction
 {
     use AsAction;
 
-    public function handle(?OptimizationScope $layoutScope = null, ?OptimizationScope $siteScope = null): OptimizationScope
-    {
+    public function handle(
+        ?OptimizationScope $layoutScope = null,
+        ?OptimizationScope $siteScope = null,
+        ?OptimizationScope $pageScope = null,
+    ): OptimizationScope {
+        if ($pageScope instanceof OptimizationScope) {
+            return $pageScope;
+        }
+
         if ($layoutScope instanceof OptimizationScope) {
             return $layoutScope;
         }
@@ -24,10 +31,10 @@ class ResolveOptimizationScopeAction
             return $siteScope;
         }
 
-        $configuredScope = config('capell-frontend-optimizer.scope', OptimizationScope::Layout->value);
+        $configuredScope = config('capell-frontend-optimizer.scope', OptimizationScope::Site->value);
 
         return is_string($configuredScope)
-            ? OptimizationScope::tryFrom($configuredScope) ?? OptimizationScope::Layout
-            : OptimizationScope::Layout;
+            ? OptimizationScope::tryFrom($configuredScope) ?? OptimizationScope::Site
+            : OptimizationScope::Site;
     }
 }

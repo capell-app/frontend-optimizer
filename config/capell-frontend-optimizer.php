@@ -8,7 +8,11 @@ use Illuminate\Support\Env;
 return [
     'enabled' => true,
 
-    'scope' => OptimizationScope::Layout->value,
+    'scope' => OptimizationScope::Site->value,
+
+    'critical_eligible_handles' => [
+        'theme-foundation:css',
+    ],
 
     'paths' => [
         'manifests' => 'capell/frontend-optimizer/manifests',
@@ -16,8 +20,14 @@ return [
     ],
 
     'playwright' => [
+        'allow_private_network_targets' => Env::get(
+            'CAPELL_FRONTEND_OPTIMIZER_ALLOW_PRIVATE_TARGETS',
+            Env::get('APP_ENV') === 'local',
+        ),
+        'private_target_address' => Env::get('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_TARGET_ADDRESS'),
+        'private_target_scheme' => Env::get('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_TARGET_SCHEME'),
         'node_binary' => Env::get('CAPELL_FRONTEND_OPTIMIZER_NODE', 'node'),
-        'script' => __DIR__ . '/../resources/js/generate-critical-css.mjs',
+        'script' => Env::get('CAPELL_FRONTEND_OPTIMIZER_SCRIPT'),
         'timeout' => 120,
         'viewports' => [
             ['width' => 390, 'height' => 844],

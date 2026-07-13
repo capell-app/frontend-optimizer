@@ -6,6 +6,7 @@ namespace Capell\FrontendOptimizer\Jobs;
 
 use Capell\FrontendOptimizer\Actions\GenerateCriticalCssAction;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
+use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -13,7 +14,6 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
 
 class GenerateCriticalCssJob implements ShouldQueue
@@ -23,24 +23,21 @@ class GenerateCriticalCssJob implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
-    private string $encryptedUrl;
-
     public function __construct(
+        public int $criticalCssArtifactId,
         public int $renderProfileId,
-        string $url,
-    ) {
-        $this->encryptedUrl = Crypt::encryptString($url);
-    }
+    ) {}
 
     public function handle(GenerateCriticalCssAction $action): void
     {
         $profile = FrontendRenderProfile::query()->findOrFail($this->renderProfileId);
+        $artifact = FrontendCriticalCssArtifact::query()->findOrFail($this->criticalCssArtifactId);
 
-        if ($this->hasGeneratedCriticalCss($profile)) {
+        if ($this->hasGeneratedCriticalCss($artifact)) {
             return;
         }
 
-        $action->handle($profile, Crypt::decryptString($this->encryptedUrl));
+        $action->handle($artifact, $profile);
     }
 
     /**
@@ -49,21 +46,21 @@ class GenerateCriticalCssJob implements ShouldQueue
     public function middleware(): array
     {
         return [
-            (new WithoutOverlapping('capell-frontend-optimizer:critical-css:' . $this->renderProfileId))
+            (new WithoutOverlapping('capell-frontend-optimizer:critical-css:' . $this->criticalCssArtifactId))
                 ->expireAfter(900),
         ];
     }
 
-    private function hasGeneratedCriticalCss(FrontendRenderProfile $profile): bool
+    private function hasGeneratedCriticalCss(FrontendCriticalCssArtifact $artifact): bool
     {
-        if ($profile->status !== OptimizationStatus::Generated->value) {
+        if ($artifact->status !== OptimizationStatus::Generated->value) {
             return false;
         }
 
-        if (! is_string($profile->critical_css_path) || $profile->critical_css_path === '') {
+        if (! is_string($artifact->critical_css_path) || $artifact->critical_css_path === '') {
             return false;
         }
 
-        return Storage::disk('local')->exists($profile->critical_css_path);
+        return Storage::disk('local')->exists($artifact->critical_css_path);
     }
 }

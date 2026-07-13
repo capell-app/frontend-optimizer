@@ -6,6 +6,7 @@ namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
+use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -20,8 +21,11 @@ class GenerateCriticalCssAction
         private readonly InvalidateGeneratedCriticalCssCacheAction $invalidateGeneratedCriticalCssCache,
     ) {}
 
-    public function handle(FrontendRenderProfile $profile, string $url): string
+    public function handle(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile): string
     {
+        $artifact->forceFill(['status' => OptimizationStatus::Running->value])->save();
+        $artifact->renderProfiles()->update(['status' => OptimizationStatus::Running->value]);
+
         $run = $profile->runs()->create([
             'started_at' => now(),
             'status' => OptimizationStatus::Running->value,
@@ -30,22 +34,28 @@ class GenerateCriticalCssAction
         throw_unless($run instanceof FrontendOptimizationRun);
 
         try {
-            $criticalCssPath = $this->generator->generate($profile, $url);
+            $criticalCssPath = $this->generator->generate($artifact);
 
-            $profile->forceFill([
+            $artifact->forceFill([
                 'critical_css_path' => $criticalCssPath,
                 'generated_at' => now(),
                 'status' => OptimizationStatus::Generated->value,
             ])->save();
+            $artifact->renderProfiles()->update([
+                'critical_css_path' => $criticalCssPath,
+                'generated_at' => $artifact->generated_at,
+                'status' => OptimizationStatus::Generated->value,
+            ]);
 
             $this->finishRun($run, OptimizationStatus::Generated);
-            $this->invalidateGeneratedCriticalCssCache->handle($profile);
+            $this->invalidateGeneratedCriticalCssCache->handle($artifact);
 
             return $criticalCssPath;
         } catch (Throwable $throwable) {
-            $profile->forceFill([
+            $artifact->forceFill([
                 'status' => OptimizationStatus::Failed->value,
             ])->save();
+            $artifact->renderProfiles()->update(['status' => OptimizationStatus::Failed->value]);
 
             $this->finishRun($run, OptimizationStatus::Failed, $this->redactFailureMessage($throwable->getMessage()));
 
