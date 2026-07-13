@@ -35,7 +35,7 @@ function frontendOptimizerNodeBinary(): string
 }
 
 it('reports a compatible capell api version', function (): void {
-    expect(FrontendOptimizerHealthCheck::compatibleCapellApiVersion())->toBe('^4.0');
+    expect(FrontendOptimizerHealthCheck::compatibleCapellApiVersion())->toBe('^1.0');
 });
 
 it('runs real diagnostics returning check results', function (): void {
