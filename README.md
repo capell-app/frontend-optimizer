@@ -4,7 +4,7 @@
 
 ## What This Plugin Adds
 
-Frontend Optimizer is an **Available**, **Schema-owning** Capell package in the **Capell Foundation** product group. It ships as `capell-app/frontend-optimizer` and extends these surfaces: admin, console, frontend.
+Frontend Optimizer is an **Available**, **Schema-owning** Capell package in the **Capell Operations** product group. It ships as `capell-app/frontend-optimizer` and extends these surfaces: admin, console, frontend.
 
 Frontend Optimizer speeds up your public Capell site by inlining the exact above-the-fold CSS each layout needs and deferring everything else, so visitors see styled content sooner and your Core Web Vitals improve. Unlike source-scanning tools, it generates critical CSS from your pages as a real browser renders them - Layout Builder content, theme markup, render hooks, and responsive styles all included - across mobile and desktop viewports. Generation runs on your queue, never in the public response, and falls back safely to standard stylesheet delivery until critical CSS exists. Per-layout render profiles mean equivalent pages reuse one optimized result, and page types you don't want to optimize can opt out with a single toggle.
 
@@ -14,7 +14,7 @@ Status details:
 
 - Status: Available
 - Tier: premium
-- Bundle: foundation
+- Bundle: operations
 - Composer package: `capell-app/frontend-optimizer`
 - Namespace: `Capell\FrontendOptimizer`
 - Theme key: not applicable
