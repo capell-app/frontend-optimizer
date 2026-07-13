@@ -2,7 +2,7 @@
 
 <!-- prettier-ignore-start -->
 
-## What This Extension Adds
+## What This Plugin Adds
 
 Frontend Optimizer is an **Available**, **Schema-owning** Capell package in the **Capell Foundation** product group. It ships as `capell-app/frontend-optimizer` and extends these surfaces: admin, console, frontend.
 
@@ -31,30 +31,34 @@ Screenshot contract: `docs/screenshots.json`.
 
 - Frontend Optimizer profile asset output (frontend, required).
 - Frontend Optimizer critical CSS output (frontend, required).
+- Frontend Optimizer settings (admin, optional).
+- Frontend Optimizer render profile detail (admin, optional).
+- Frontend Optimizer prune command output (admin, optional).
 
 ## Technical Shape
 
 - Service providers: `Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider`.
 - Config files: `packages/frontend-optimizer/config/capell-frontend-optimizer.php`.
-- Migrations: `packages/frontend-optimizer/database/migrations/2026_05_10_190851_01_create_frontend_optimizer_tables.php`.
+- Migrations: `packages/frontend-optimizer/database/migrations/2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `packages/frontend-optimizer/database/migrations/2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`.
 - Settings migrations: `packages/frontend-optimizer/database/settings/2026_05_24_000001_add_frontend_optimizer_settings.php`.
 - Settings classes: `FrontendOptimizerSettings`.
 - Models: `FrontendOptimizationRun`, `FrontendRenderProfile`.
 - Filament classes: `FrontendOptimizerPageTypeConfigurator`, `FrontendOptimizerSettingsSchema`.
 - Listeners: `CaptureCriticalCssPageTypeOptOut`.
-- Actions: `BuildOptimizedImageMarkupAction`, `GenerateCriticalCssAction`, `InvalidateGeneratedCriticalCssCacheAction`, `PersistRenderProfileAction`, `PrepareRenderProfileAction`, `PruneRenderProfilesAction`, `RenderProfileAssetsAction`, `ResolveOptimizationScopeAction`, `ResolveRenderProfileAction`, `StoreRenderProfileManifestAction`.
+- Actions: `AuditCssDebtAction`, `BuildFrontendBundleReportAction`, `BuildOptimizedImageMarkupAction`, `GenerateCriticalCssAction`, `InvalidateGeneratedCriticalCssCacheAction`, `PersistRenderProfileAction`, `PrepareRenderProfileAction`, `PruneRenderProfilesAction`, `RenderProfileAssetsAction`, `ResolveOptimizationScopeAction`, `ResolveRenderProfileAction`, `StoreRenderProfileManifestAction`.
 - Data objects: `FrontendAssetDefinitionData`, `FrontendResourceHintData`, `PruneRenderProfilesResultData`, `RenderProfileData`.
 - Jobs: `GenerateCriticalCssJob`.
 - Command signatures: `capell:frontend-optimizer:prune-profiles`.
 - Console command classes: `PruneRenderProfilesCommand`.
-- Manifest contributions: `configurator: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConfiguratorContribution`, `console-command: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConsoleCommandsContribution`, `health-check: Capell\FrontendOptimizer\Manifest\FrontendOptimizerHealthContribution`, `model: Capell\FrontendOptimizer\Manifest\FrontendOptimizerModelsContribution`, `setting: Capell\FrontendOptimizer\Manifest\FrontendOptimizerSettingsContribution`.
+- Manifest contributions: `configurator: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConfiguratorContribution`, `console-command: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConsoleCommandsContribution`, `health-check: Capell\FrontendOptimizer\Manifest\FrontendOptimizerHealthContribution`, `model: Capell\FrontendOptimizer\Manifest\FrontendOptimizerModelsContribution`, `scheduled-job: Capell\FrontendOptimizer\Manifest\FrontendOptimizerRetentionScheduleContribution`, `setting: Capell\FrontendOptimizer\Manifest\FrontendOptimizerSettingsContribution`.
 - Health checks: `Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck`.
 - Cache tags: `frontend-optimizer`.
 
 ## Data Model
 
+- Required tables: `frontend_render_profiles`, `frontend_optimization_runs`.
 - Models: `FrontendOptimizationRun`, `FrontendRenderProfile`.
-- Migration files: `2026_05_10_190851_01_create_frontend_optimizer_tables.php`.
+- Migration files: `2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`.
 - Migration impact: run host migrations through the package install flow before opening package surfaces.
 - Deletion/retention behaviour: Docs gap unless the package has an explicit pruning command, retention setting, or tested cascade path.
 
