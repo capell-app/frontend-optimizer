@@ -2,6 +2,15 @@
 
 declare(strict_types=1);
 
+it('retries transient rate-limit and server responses', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    expect($source)
+        ->toContain('status === 429')
+        ->toContain('status >= 500')
+        ->toContain('attempt === maximumAttempts');
+});
+
 it('preserves responsive container query wrappers', function (): void {
     $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
 

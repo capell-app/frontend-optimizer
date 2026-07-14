@@ -99,7 +99,11 @@ const navigate = async (page, targetUrl) => {
             waitUntil: waitStrategy,
         })
 
-        if (response?.status() !== 429 || attempt === maximumAttempts) {
+        const status = response?.status()
+        const isRetryableResponse =
+            status === 429 || (status !== undefined && status >= 500)
+
+        if (!isRetryableResponse || attempt === maximumAttempts) {
             return response
         }
 
