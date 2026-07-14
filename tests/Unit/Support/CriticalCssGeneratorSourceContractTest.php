@@ -6,6 +6,11 @@ it('preserves responsive container query wrappers', function (): void {
     $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
 
     expect($source)
+        ->toContain("typeof CSSPropertyRule !== 'undefined'")
+        ->toContain('rule instanceof CSSPropertyRule')
+        ->toContain("rule.css.trimStart().startsWith('@property ')")
+        ->toContain('referencedCustomProperties.has(propertyMatch[1])')
+        ->toContain("rule.selectorText.includes('.no-js')")
         ->toContain('rule instanceof CSSContainerRule')
         ->toContain('rule.conditionText')
         ->toContain('@container ${rule.conditionText}')

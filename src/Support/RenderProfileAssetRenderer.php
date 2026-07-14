@@ -316,8 +316,6 @@ class RenderProfileAssetRenderer
 
     private function sanitizeInlineCriticalCss(string $css): string
     {
-        $css = preg_replace('/\s*@property\s+--[^{]+\{[^}]*\}/', '', $css) ?? $css;
-
         $css = preg_replace(
             '/\s*\.\\\\@container,\s*\.\\\\\[container-type\\\\:inline-size\\\\\]\s*\{\s*container-type:\s*inline-size;\s*\}/',
             '',

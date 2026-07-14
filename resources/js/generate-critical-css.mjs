@@ -499,6 +499,13 @@ const capture = async ({ target }) => {
                             if (
                                 isActive &&
                                 (selectorIsAboveFold(rule.selectorText) ||
+                                    (rule.selectorText.includes('.no-js') &&
+                                        selectorMatchesDocument(
+                                            rule.selectorText.replaceAll(
+                                                '.no-js',
+                                                'html',
+                                            ),
+                                        )) ||
                                     (['none', 'hidden'].includes(
                                         rule.style.display,
                                     ) &&
@@ -520,7 +527,9 @@ const capture = async ({ target }) => {
 
                         if (
                             rule instanceof CSSFontFaceRule ||
-                            rule instanceof CSSKeyframesRule
+                            rule instanceof CSSKeyframesRule ||
+                            (typeof CSSPropertyRule !== 'undefined' &&
+                                rule instanceof CSSPropertyRule)
                         ) {
                             return isActive
                                 ? [{ css: rule.cssText, order: sourceOrder }]
@@ -762,8 +771,28 @@ await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, {
 const outputRules = []
 let outputBytes = 0
 
+const mergedRules = mergeCriticalCssRules(criticalRuleOccurrences)
+const referencedCustomProperties = new Set(
+    mergedRules
+        .filter((rule) => !rule.css.trimStart().startsWith('@property '))
+        .flatMap((rule) =>
+            Array.from(
+                rule.css.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g),
+                (match) => match[1],
+            ),
+        ),
+)
 const rankedRules = rankCriticalCssRules(
-    mergeCriticalCssRules(criticalRuleOccurrences),
+    mergedRules.filter((rule) => {
+        const propertyMatch = rule.css.match(
+            /^\s*@property\s+(--[a-zA-Z0-9_-]+)/,
+        )
+
+        return (
+            propertyMatch === null ||
+            referencedCustomProperties.has(propertyMatch[1])
+        )
+    }),
 )
 
 for (const rule of rankedRules) {
