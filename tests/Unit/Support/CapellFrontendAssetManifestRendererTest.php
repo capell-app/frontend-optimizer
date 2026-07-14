@@ -18,8 +18,29 @@ use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CapellFrontendAssetManifestRenderer;
 use Capell\FrontendOptimizer\Tests\Fixtures\HintedFrontendAssetRequirementData;
+use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
+
+it('uses the configured asset origin for the optimizer navigation runtime', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('capell-frontend.asset_build_tool', 'public');
+    config()->set('queue.default', 'database');
+    config()->set('app.asset_url', 'https://demo.capell.test/versions/search-performance');
+
+    /** @var UrlGenerator $url */
+    $url = app('url');
+    $url->useAssetOrigin('https://demo.capell.test/versions/search-performance');
+
+    $html = resolve(CapellFrontendAssetManifestRenderer::class)
+        ->render(optimizerRendererManifest(), optimizerRendererContext())
+        ->toHtml();
+
+    expect($html)
+        ->toContain('src="https://demo.capell.test/versions/search-performance/vendor/capell-frontend-optimizer/critical-css-navigation.js"')
+        ->not->toContain('src="/vendor/capell-frontend-optimizer/critical-css-navigation.js"');
+});
 
 it('converts a Capell manifest into a site scoped optimizer profile', function (): void {
     Storage::fake('local');

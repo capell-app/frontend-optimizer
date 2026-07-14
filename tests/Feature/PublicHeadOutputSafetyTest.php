@@ -16,6 +16,7 @@ use Capell\Frontend\Facades\Frontend;
 use Capell\Frontend\Support\CapellFrontendContext;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\Tests\Fixtures\Models\User;
+use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
@@ -25,6 +26,10 @@ it('keeps optimized public head output safe for anonymous and non-admin visitors
     Bus::fake();
     config()->set('capell-frontend.asset_build_tool', 'public');
     config()->set('queue.default', 'database');
+    config()->set('app.asset_url', 'https://demo.capell.test/versions/search-performance');
+    /** @var UrlGenerator $url */
+    $url = app('url');
+    $url->useAssetOrigin('https://demo.capell.test/versions/search-performance');
 
     if ($signedIn) {
         $this->actingAs(User::factory()->create());
@@ -56,7 +61,7 @@ it('keeps optimized public head output safe for anonymous and non-admin visitors
 
     expect($html)
         ->toContain('data-critical-css')
-        ->toContain('/vendor/capell-frontend-optimizer/critical-css-navigation.js')
+        ->toContain('https://demo.capell.test/versions/search-performance/vendor/capell-frontend-optimizer/critical-css-navigation.js')
         ->toContain('theme.css')
         ->toContain('requestIdleCallback')
         ->not->toContain($profile->hash)

@@ -75,7 +75,7 @@ final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifest
 
         $assetSet->js(
             handle: 'frontend-optimizer:critical-css-navigation',
-            path: '/vendor/capell-frontend-optimizer/critical-css-navigation.js',
+            path: asset('vendor/capell-frontend-optimizer/critical-css-navigation.js'),
             loadingStrategy: AssetLoadingStrategy::Deferred,
             packageName: FrontendOptimizerServiceProvider::$packageName,
         );
