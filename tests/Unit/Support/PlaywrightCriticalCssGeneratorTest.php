@@ -64,6 +64,9 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
         flags: JSON_THROW_ON_ERROR,
     );
 
+    throw_unless(is_array($payload), RuntimeException::class, 'Expected a critical CSS payload array.');
+    throw_unless(is_array($payload['targets'] ?? null), RuntimeException::class, 'Expected critical CSS payload targets.');
+
     expect($payload['eligible_stylesheet_paths'])->toBe(['/build/hero.css']);
     expect($payload['color_schemes'])->toBe(['light', 'dark']);
     expect(array_column($payload['targets'], 'url'))->toBe(['https://example.com', 'https://example.com/pricing']);

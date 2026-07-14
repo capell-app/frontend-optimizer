@@ -10,8 +10,9 @@ use Capell\Core\Models\PageUrl;
 use Capell\Frontend\Data\FrontendAssetContextData;
 use Capell\FrontendOptimizer\Data\CriticalCssCoverageData;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
 
@@ -33,14 +34,15 @@ final class ResolveCriticalCssCoverageAction
             ->where('site_id', $context->site->getKey())
             ->where('status', true)
             ->whereNull('type')
-            ->with([
-                'pageable' => static fn (MorphTo $morphTo): MorphTo => $morphTo->morphWith([
-                    Page::class => ['blueprint.roleRestrictions'],
-                ]),
-                'siteDomain',
-            ])
+            ->with('pageable')
             ->orderBy('id')
-            ->get()
+            ->get();
+
+        $candidates->loadMorph('pageable', [
+            Page::class => ['blueprint.roleRestrictions'],
+        ]);
+
+        $candidates = $candidates
             ->filter(static fn (PageUrl $pageUrl): bool => $pageUrl->pageable instanceof Model)
             ->map(function (PageUrl $pageUrl) use ($currentUrl): ?array {
                 $pageable = $pageUrl->pageable;
@@ -63,21 +65,24 @@ final class ResolveCriticalCssCoverageAction
                     'pageable_type' => $pageable->getMorphClass(),
                     'layout_id' => $pageable->getAttribute('layout_id'),
                     'canonical' => $this->isCanonicalRepresentative($pageable),
-                    'updated_at' => $pageable->getAttribute('updated_at')?->toISOString(),
+                    'updated_at' => $pageable->getAttribute('updated_at') instanceof CarbonInterface
+                        ? $pageable->getAttribute('updated_at')->toISOString()
+                        : null,
                     'unique' => $this->usesUniqueArtifact($pageable),
                     'url' => $url,
                 ];
             })
-            ->filter()
+            ->filter(static fn (?array $candidate): bool => $candidate !== null)
             ->values();
 
         $layouts = Layout::query()
-            ->whereKey($candidates->pluck('layout_id')->filter()->unique()->all())
+            ->whereKey($candidates->pluck('layout_id')->filter(static fn (mixed $layoutId): bool => is_int($layoutId) || is_string($layoutId))->unique()->all())
             ->get()
-            ->keyBy(static fn (Layout $layout): int|string => $layout->getKey());
+            ->keyBy(static fn (Layout $layout): int => $layout->id);
 
         $candidates = $candidates->map(function (array $candidate) use ($layouts): array {
-            $layout = $layouts->get($candidate['layout_id']);
+            $layoutId = $candidate['layout_id'];
+            $layout = is_int($layoutId) || is_string($layoutId) ? $layouts->get($layoutId) : null;
             $candidate['layout_updated_at'] = $layout?->updated_at?->toISOString();
             $candidate['render_shape'] = $this->renderShape($candidate['pageable_type'], $layout);
 
@@ -86,12 +91,13 @@ final class ResolveCriticalCssCoverageAction
 
         $representatives = $candidates
             ->groupBy(static fn (array $candidate): string => $candidate['render_shape'])
-            ->map(static fn ($group): array => $group
-                ->sortBy([
-                    [static fn (array $candidate): int => $candidate['canonical'] === true ? 0 : 1, 'asc'],
-                    ['id', 'asc'],
-                ])
-                ->first())
+            ->map(static fn (Collection $group): array => $group
+                ->sort(static function (array $left, array $right): int {
+                    $canonicalOrder = ($left['canonical'] === true ? 0 : 1) <=> ($right['canonical'] === true ? 0 : 1);
+
+                    return $canonicalOrder !== 0 ? $canonicalOrder : $left['id'] <=> $right['id'];
+                })
+                ->firstOrFail())
             ->values();
         $uniquePages = $candidates->filter(static fn (array $candidate): bool => $candidate['unique'] === true);
         $coverage = $representatives
@@ -101,11 +107,11 @@ final class ResolveCriticalCssCoverageAction
             ->values();
         $currentUrlIsKnown = $candidates
             ->pluck('url')
-            ->map(fn (string $url): string => $this->normalizeUrl($url))
+            ->map(fn (mixed $url): string => $this->normalizeUrl(is_string($url) ? $url : ''))
             ->contains($this->normalizeUrl($currentUrl));
         $urls = collect($currentUrlIsKnown ? [] : [$currentUrl])
             ->merge($coverage->pluck('url'))
-            ->map(fn (string $url): string => $this->normalizeUrl($url))
+            ->map(fn (mixed $url): string => $this->normalizeUrl(is_string($url) ? $url : ''))
             ->unique()
             ->values()
             ->all();
@@ -145,7 +151,7 @@ final class ResolveCriticalCssCoverageAction
             return true;
         }
 
-        $blueprint = $pageable->blueprint;
+        $blueprint = $pageable->getBlueprint();
 
         return $blueprint->status === true
             && data_get($blueprint->meta, 'accessible') !== false

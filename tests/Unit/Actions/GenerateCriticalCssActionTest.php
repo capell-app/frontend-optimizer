@@ -149,7 +149,11 @@ it('does not rerun a critical css job for a profile that already has generated c
         }
     };
 
-    (new GenerateCriticalCssJob((int) $artifact->getKey(), (int) $profile->getKey()))
+    $artifactKey = $artifact->getKey();
+    $profileKey = $profile->getKey();
+    throw_unless(is_numeric($artifactKey) && is_numeric($profileKey), RuntimeException::class, 'Expected numeric critical CSS keys.');
+
+    (new GenerateCriticalCssJob((int) $artifactKey, (int) $profileKey))
         ->handle(new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction));
 
     expect($profile->runs()->count())->toBe(0);
@@ -187,15 +191,14 @@ it('redacts provider failures before encrypted persistence and queue serializati
     $run = FrontendOptimizationRun::query()->firstOrFail();
     $rawMessage = DB::table('frontend_optimization_runs')->where('id', $run->getKey())->value('message');
     $profileKey = $profile->getKey();
-    if (! is_numeric($profileKey)) {
-        throw new RuntimeException('Expected a numeric frontend render profile key.');
-    }
+    $artifactKey = $artifact->getKey();
+    throw_unless(is_numeric($profileKey) && is_numeric($artifactKey), RuntimeException::class, 'Expected numeric critical CSS keys.');
 
     expect($run->message)->toContain('[redacted-url]')
         ->not->toContain('url-secret')
         ->not->toContain('bearer-secret')
         ->and(is_string($rawMessage) ? $rawMessage : '')->not->toContain('[redacted-url]')
-        ->and(serialize(new GenerateCriticalCssJob((int) $artifact->getKey(), (int) $profileKey)))
+        ->and(serialize(new GenerateCriticalCssJob((int) $artifactKey, (int) $profileKey)))
         ->not->toContain('url-secret');
 });
 

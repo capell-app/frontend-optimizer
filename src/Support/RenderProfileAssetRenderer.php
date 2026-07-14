@@ -54,7 +54,7 @@ class RenderProfileAssetRenderer
             return $profile->hash;
         }
 
-        return $profile->criticalCssArtifact?->hash ?? $profile->hash;
+        return $profile->criticalCssArtifact->hash ?? $profile->hash;
     }
 
     /**
