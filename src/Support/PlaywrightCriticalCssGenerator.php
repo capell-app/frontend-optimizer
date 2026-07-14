@@ -31,6 +31,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             ->map(fn (string $url): array => $this->resolveSafeTarget($url))
             ->values()
             ->all();
+        $assetOrigins = $this->safeAssetOrigins();
         throw_if($targets === [], InvalidArgumentException::class, 'Critical CSS generation requires at least one public target URL.');
 
         $criticalCssPath = $this->criticalCssPath($artifact);
@@ -40,6 +41,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
 
         $localDisk->put($payloadPath, json_encode([
             'color_schemes' => ['light', 'dark'],
+            'asset_origins' => $assetOrigins,
             'eligible_stylesheet_paths' => $this->eligibleStylesheetPaths($artifact),
             'ignore_https_errors' => config('capell-frontend-optimizer.playwright.allow_private_network_targets') === true,
             'max_inline_css_bytes' => $this->criticalCssSettings->maxInlineCssBytes(),
@@ -72,6 +74,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         }
 
         throw_unless($localDisk->exists($criticalCssPath), RuntimeException::class, 'Playwright critical CSS generation did not create an output file.');
+        throw_if(trim((string) $localDisk->get($criticalCssPath)) === '', RuntimeException::class, 'Playwright critical CSS generation created an empty output file.');
 
         return $criticalCssPath;
     }
@@ -155,6 +158,49 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
                 }
             })
             ->first();
+    }
+
+    /** @return array<int, array{origin: string, host: string, address: string}> */
+    private function safeAssetOrigins(): array
+    {
+        $assetUrl = config('app.asset_url');
+
+        if (! is_string($assetUrl) || $assetUrl === '') {
+            return [];
+        }
+
+        $parts = parse_url($assetUrl);
+        $scheme = is_array($parts) && is_string($parts['scheme'] ?? null) ? strtolower($parts['scheme']) : null;
+        $host = is_array($parts) && is_string($parts['host'] ?? null) ? strtolower($parts['host']) : null;
+
+        throw_if(! in_array($scheme, ['https', 'http'], true) || $host === null || $host === '', InvalidArgumentException::class, 'Configured asset URL is not a valid HTTP origin.');
+
+        $records = filter_var($host, FILTER_VALIDATE_IP) !== false
+            ? [['ip' => $host]]
+            : dns_get_record($host, DNS_A | DNS_AAAA);
+        $addresses = $records === false ? [] : array_values(array_filter(array_map(
+            static fn (array $record): ?string => is_string($record['ip'] ?? null)
+                ? $record['ip']
+                : (is_string($record['ipv6'] ?? null) ? $record['ipv6'] : null),
+            $records,
+        )));
+        $privateTargetsAllowed = config('capell-frontend-optimizer.playwright.allow_private_network_targets') === true;
+
+        throw_if(
+            $addresses === [] || (! $privateTargetsAllowed && collect($addresses)->contains(
+                fn (string $address): bool => filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false,
+            )),
+            InvalidArgumentException::class,
+            'Configured asset URL is not allowed.',
+        );
+
+        $port = is_int($parts['port'] ?? null) ? ':' . $parts['port'] : '';
+
+        return [[
+            'origin' => $scheme . '://' . $host . $port,
+            'host' => $host,
+            'address' => $addresses[0],
+        ]];
     }
 
     private function configString(string $key, string $default): string

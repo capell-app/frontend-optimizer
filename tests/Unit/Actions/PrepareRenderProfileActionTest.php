@@ -76,6 +76,49 @@ it('does not dispatch duplicate critical css jobs while a profile is already que
     Storage::disk('local')->assertMissing($manifestPath);
 });
 
+it('releases a generation claim when queue dispatch fails', function (): void {
+    Storage::fake('local');
+    config()->set('queue.default', 'database');
+    Bus::shouldReceive('dispatch')->once()->andThrow(new RuntimeException('Queue unavailable.'));
+
+    expect(fn (): FrontendRenderProfile => PrepareRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [
+            FrontendAssetSet::make()
+                ->css('hero', '/build/hero.css', AssetLoadingStrategy::Critical, criticalEligible: true),
+        ],
+        url: 'https://example.test/landing',
+    ))->toThrow(RuntimeException::class, 'Queue unavailable.');
+
+    expect(FrontendCriticalCssArtifact::query()->sole()->status)->toBe(OptimizationStatus::Failed->value)
+        ->and(FrontendRenderProfile::query()->sole()->status)->toBe(OptimizationStatus::Failed->value);
+});
+
+it('reclaims an abandoned queued generation claim', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+    config()->set('capell-frontend-optimizer.generation_claim_timeout_seconds', 60);
+    $arguments = [
+        'scope' => OptimizationScope::Layout,
+        'context' => ['layout' => 'landing'],
+        'assetSets' => [
+            FrontendAssetSet::make()
+                ->css('hero', '/build/hero.css', AssetLoadingStrategy::Critical, criticalEligible: true),
+        ],
+        'url' => 'https://example.test/landing',
+    ];
+    $profile = PrepareRenderProfileAction::run(...$arguments);
+    $artifact = $profile->criticalCssArtifact;
+    throw_unless($artifact instanceof FrontendCriticalCssArtifact, RuntimeException::class);
+    $artifact->forceFill(['updated_at' => now()->subMinutes(2)])->saveQuietly();
+
+    PrepareRenderProfileAction::run(...$arguments);
+
+    Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 2);
+});
+
 it('does not dispatch generation from public rendering when the queue is synchronous', function (): void {
     Storage::fake('local');
     Bus::fake();

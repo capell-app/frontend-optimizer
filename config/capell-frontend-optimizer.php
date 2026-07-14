@@ -8,7 +8,11 @@ use Illuminate\Support\Env;
 return [
     'enabled' => true,
 
-    'scope' => OptimizationScope::Site->value,
+    'scope' => OptimizationScope::PageUrl->value,
+
+    'coverage_cache_seconds' => 60,
+
+    'generation_claim_timeout_seconds' => 900,
 
     'critical_eligible_handles' => [
         'theme-foundation:css',

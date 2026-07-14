@@ -60,6 +60,15 @@ const targets = Array.isArray(payload.targets)
               typeof target.address === 'string',
       )
     : []
+const assetOrigins = Array.isArray(payload.asset_origins)
+    ? payload.asset_origins.filter(
+          (assetOrigin) =>
+              assetOrigin &&
+              typeof assetOrigin.origin === 'string' &&
+              typeof assetOrigin.host === 'string' &&
+              typeof assetOrigin.address === 'string',
+      )
+    : []
 const colorSchemes = Array.isArray(payload.color_schemes)
     ? payload.color_schemes.filter((scheme) =>
           ['light', 'dark'].includes(scheme),
@@ -72,12 +81,13 @@ if (targets.length === 0) {
 
 const browser = await chromium.launch({
     args: [
-        `--host-resolver-rules=${targets
+        `--host-resolver-rules=${[...targets, ...assetOrigins]
             .map((target) => `MAP ${target.host} ${target.address}`)
             .join(', ')}`,
     ],
 })
 const criticalRuleOccurrences = []
+let successfulCaptures = 0
 const captures = targets.map((target) => ({ target }))
 const wait = (milliseconds) =>
     new Promise((resolve) => setTimeout(resolve, milliseconds))
@@ -115,8 +125,12 @@ const capture = async ({ target }) => {
 
     await page.route('**/*', async (route) => {
         const requestUrl = new URL(route.request().url())
+        const allowedOrigins = new Set([
+            targetUrl.origin,
+            ...assetOrigins.map((assetOrigin) => assetOrigin.origin),
+        ])
 
-        if (requestUrl.origin !== targetUrl.origin) {
+        if (!allowedOrigins.has(requestUrl.origin)) {
             await route.abort()
 
             return
@@ -133,12 +147,6 @@ const capture = async ({ target }) => {
     }, colorSchemes[0])
     const response = await navigate(page, targetUrl)
 
-    if (response && [401, 403, 404, 410].includes(response.status())) {
-        await page.close()
-
-        return
-    }
-
     if (!response || !response.ok()) {
         throw new Error(
             `Critical CSS target returned ${response?.status() ?? 'no'} response: ${targetUrl}`,
@@ -152,7 +160,9 @@ const capture = async ({ target }) => {
     if (normalizedLocation(finalUrl) !== normalizedLocation(targetUrl)) {
         await page.close()
 
-        return
+        throw new Error(
+            `Critical CSS target redirected away from its validated URL: ${targetUrl}`,
+        )
     }
 
     const activatedStylesheetPaths = await page.evaluate((stylesheetPaths) => {
@@ -745,6 +755,7 @@ const capture = async ({ target }) => {
     await page.close()
 
     criticalRuleOccurrences.push(...targetRules.values())
+    successfulCaptures += 1
 }
 
 try {
@@ -763,6 +774,12 @@ try {
     )
 } finally {
     await browser.close()
+}
+
+if (successfulCaptures !== targets.length) {
+    throw new Error(
+        `Critical CSS generation captured ${successfulCaptures} of ${targets.length} required targets.`,
+    )
 }
 
 await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, {
@@ -812,5 +829,9 @@ for (const rule of rankedRules) {
 }
 
 const output = outputRules.join('\n') + '\n'
+
+if (outputRules.length === 0) {
+    throw new Error('Critical CSS generation produced no CSS rules.')
+}
 
 await fs.writeFile(outputPath, output)

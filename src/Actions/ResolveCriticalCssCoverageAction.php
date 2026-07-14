@@ -13,6 +13,8 @@ use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use LogicException;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
 
@@ -30,11 +32,32 @@ final class ResolveCriticalCssCoverageAction
             return new CriticalCssCoverageData([$this->normalizeUrl($currentUrl)], []);
         }
 
+        $siteId = $context->site->getKey();
+        $siteUpdatedAt = $context->site->getAttribute('updated_at');
+        $cacheKey = sprintf(
+            'capell:frontend-optimizer:critical-css-coverage:%s:%s',
+            $siteId,
+            $siteUpdatedAt instanceof CarbonInterface ? $siteUpdatedAt->getTimestamp() : 'unknown',
+        );
+
+        return Cache::remember(
+            $cacheKey,
+            now()->addSeconds((int) config('capell-frontend-optimizer.coverage_cache_seconds', 60)),
+            fn (): CriticalCssCoverageData => $this->resolveSiteCoverage($context, $currentUrl),
+        );
+    }
+
+    private function resolveSiteCoverage(
+        FrontendAssetContextData $context,
+        string $currentUrl,
+    ): CriticalCssCoverageData {
+        throw_unless($context->site !== null, LogicException::class, 'Site coverage requires a site context.');
+
         $candidates = PageUrl::query()
             ->where('site_id', $context->site->getKey())
             ->where('status', true)
             ->whereNull('type')
-            ->with('pageable')
+            ->with(['pageable', 'siteDomain'])
             ->orderBy('id')
             ->get();
 
@@ -44,7 +67,7 @@ final class ResolveCriticalCssCoverageAction
 
         $candidates = $candidates
             ->filter(static fn (PageUrl $pageUrl): bool => $pageUrl->pageable instanceof Model)
-            ->map(function (PageUrl $pageUrl) use ($currentUrl): ?array {
+            ->map(function (PageUrl $pageUrl): ?array {
                 $pageable = $pageUrl->pageable;
 
                 if (! $pageable instanceof Model
@@ -54,7 +77,7 @@ final class ResolveCriticalCssCoverageAction
                 }
 
                 try {
-                    $url = $this->publicUrl($pageUrl, $currentUrl);
+                    $url = $pageUrl->fullUrl();
                 } catch (Throwable) {
                     return null;
                 }
@@ -181,20 +204,6 @@ final class ResolveCriticalCssCoverageAction
         $normalized = rtrim($parts['scheme'] . '://' . $parts['host'] . $port . $path, '/');
 
         return $normalized !== '' ? $normalized : $parts['scheme'] . '://' . $parts['host'] . $port;
-    }
-
-    private function publicUrl(PageUrl $pageUrl, string $currentUrl): string
-    {
-        $parts = parse_url($currentUrl);
-
-        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host'])) {
-            return $pageUrl->full_url;
-        }
-
-        $port = isset($parts['port']) ? ':' . $parts['port'] : '';
-        $path = '/' . ltrim((string) $pageUrl->url, '/');
-
-        return $parts['scheme'] . '://' . $parts['host'] . $port . rtrim($path, '/');
     }
 
     private function renderShape(string $pageableType, ?Layout $layout): string

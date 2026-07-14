@@ -27,6 +27,17 @@ it('activates the full eligible stylesheet before replacing an existing artifact
         ->toContain('style.remove()');
 });
 
+it('requires complete non-empty captures and permits only validated asset origins', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    expect($source)
+        ->toContain('successfulCaptures !== targets.length')
+        ->toContain('produced no CSS rules')
+        ->toContain('assetOrigins.map')
+        ->toContain('allowedOrigins.has')
+        ->not->toContain('[401, 403, 404, 410].includes');
+});
+
 it('uses rendered geometry instead of selector-name shortcuts for fold detection', function (): void {
     $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
     $normalizedSource = preg_replace('/\s+/', ' ', $source);
