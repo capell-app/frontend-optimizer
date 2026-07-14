@@ -24,6 +24,20 @@ For local package development, use the host app's Composer repository configurat
 
 This URL-based flow is deliberate. It lets the generator see the final Blade output, Layout Builder content, theme markup, package render hooks, responsive CSS, and browser layout instead of guessing from source templates.
 
+Release pipelines can generate the same queued artifacts synchronously, without
+depending on a queue worker:
+
+```bash
+php artisan capell:frontend-optimizer:generate-critical-css --all
+php artisan capell:frontend-optimizer:generate-critical-css --all --verify
+php artisan capell:frontend-optimizer:generate-critical-css --artifact=<id-or-hash>
+```
+
+Generation skips valid existing files. `--verify` never generates: it fails when
+an artifact is missing, is not generated, has no render profile, or exceeds the
+configured inline byte limit. This makes it suitable as a release gate while the
+normal queued path remains available for runtime content changes.
+
 ## Fold And Viewports
 
 The configured viewports come from `FrontendOptimizerSettings::viewports`, falling back to `capell-frontend-optimizer.playwright.viewports`. The current defaults are:
@@ -31,6 +45,7 @@ The configured viewports come from `FrontendOptimizerSettings::viewports`, falli
 ```php
 [
     ['width' => 390, 'height' => 844],
+    ['width' => 768, 'height' => 1024],
     ['width' => 1440, 'height' => 900],
 ]
 ```
