@@ -55,12 +55,15 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             'viewports' => $this->criticalCssSettings->viewports(),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
 
-        $process = new Process([
-            config('capell-frontend-optimizer.playwright.node_binary', 'node'),
-            $this->scriptPath(),
-            $localDisk->path($payloadPath),
-            $localDisk->path($criticalCssPath),
-        ]);
+        $process = new Process(
+            [
+                config('capell-frontend-optimizer.playwright.node_binary', 'node'),
+                $this->scriptPath(),
+                $localDisk->path($payloadPath),
+                $localDisk->path($criticalCssPath),
+            ],
+            env: $this->playwrightEnvironment(),
+        );
         $process->setTimeout((float) max(
             $this->criticalCssSettings->playwrightTimeout(),
             count($targets) * 10,
@@ -77,6 +80,16 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         throw_if(trim((string) $localDisk->get($criticalCssPath)) === '', RuntimeException::class, 'Playwright critical CSS generation created an empty output file.');
 
         return $criticalCssPath;
+    }
+
+    /** @return array<string, string>|null */
+    private function playwrightEnvironment(): ?array
+    {
+        $browsersPath = config('capell-frontend-optimizer.playwright.browsers_path');
+
+        return is_string($browsersPath) && $browsersPath !== ''
+            ? ['PLAYWRIGHT_BROWSERS_PATH' => $browsersPath]
+            : null;
     }
 
     private function criticalCssPath(FrontendCriticalCssArtifact $artifact): string

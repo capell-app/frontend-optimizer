@@ -31,6 +31,7 @@ return [
         'private_target_address' => Env::get('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_TARGET_ADDRESS'),
         'private_target_scheme' => Env::get('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_TARGET_SCHEME'),
         'node_binary' => Env::get('CAPELL_FRONTEND_OPTIMIZER_NODE', 'node'),
+        'browsers_path' => Env::get('PLAYWRIGHT_BROWSERS_PATH'),
         'script' => Env::get('CAPELL_FRONTEND_OPTIMIZER_SCRIPT'),
         'timeout' => 120,
         'viewports' => [

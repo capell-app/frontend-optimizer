@@ -24,6 +24,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
 
     const [payloadPath, outputPath] = process.argv.slice(2);
     const payload = JSON.parse(await fs.readFile(payloadPath, 'utf8'));
+    payload.playwright_browsers_path = process.env.PLAYWRIGHT_BROWSERS_PATH ?? null;
     await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, { recursive: true });
     await fs.writeFile(outputPath, '.hero { display: grid; }\n');
     await fs.writeFile(`${outputPath}.payload.json`, JSON.stringify(payload));
@@ -31,6 +32,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
 
     config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+    config()->set('capell-frontend-optimizer.playwright.browsers_path', '/tmp/shared-playwright');
     config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
     config()->set('app.asset_url', 'http://127.0.0.1:4173/assets');
     SiteDomain::factory()->create(['domain' => 'example.com', 'scheme' => 'https']);
@@ -83,6 +85,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
         'wait_strategy' => 'domcontentloaded',
     ]);
     expect($payload['max_inline_css_bytes'])->toBe(100000);
+    expect($payload['playwright_browsers_path'])->toBe('/tmp/shared-playwright');
 });
 
 it('rejects an unregistered critical CSS generation target before launching a browser', function (): void {
