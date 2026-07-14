@@ -34,8 +34,8 @@ it('exposes frontend optimizer settings defaults', function (): void {
 
     expect($settings->enable_critical_css)->toBeTrue()
         ->and($settings->automatic_generation)->toBeTrue()
-        ->and($settings->profile_scope)->toBe('site')
-        ->and($settings->viewports)->toHaveCount(2)
+        ->and($settings->profile_scope)->toBe('page_url')
+        ->and($settings->viewports)->toBe(['390x844', '768x1024', '1440x900'])
         ->and(FrontendOptimizerSettings::group())->toBe('frontend_optimizer');
 });
 

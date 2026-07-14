@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Capell\Frontend\Contracts\FrontendOutputCacheInvalidator;
 use Capell\FrontendOptimizer\Actions\GenerateCriticalCssAction;
 use Capell\FrontendOptimizer\Actions\InvalidateGeneratedCriticalCssCacheAction;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
@@ -91,6 +92,40 @@ it('records critical css generation runs for successful and failed profile updat
         ->and($failedRun->message)->toBe('Renderer failed')
         ->and($failedRun->finished_at)->not->toBeNull()
         ->and($cacheInvalidator->invalidatedArtifactHashes)->toBe(['profile-success']);
+});
+
+it('invalidates cached frontend output after successful generation', function (): void {
+    $invalidator = new class implements FrontendOutputCacheInvalidator
+    {
+        public int $invalidations = 0;
+
+        public function invalidateAll(): void
+        {
+            $this->invalidations++;
+        }
+    };
+    app()->instance(FrontendOutputCacheInvalidator::class, $invalidator);
+
+    $artifact = criticalCssArtifact('profile-output-cache');
+    $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
+        'hash' => 'profile-output-cache',
+        'scope' => OptimizationScope::Layout->value,
+        'label' => 'Cached landing page',
+        'signature' => ['assets' => []],
+        'status' => OptimizationStatus::Pending->value,
+    ]);
+    $generator = new class implements CriticalCssGenerator
+    {
+        public function generate(FrontendCriticalCssArtifact $artifact): string
+        {
+            return 'capell/frontend-optimizer/critical-css/' . $artifact->hash . '.css';
+        }
+    };
+
+    (new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction))->handle($artifact, $profile);
+
+    expect($invalidator->invalidations)->toBe(1);
 });
 
 it('redacts browser failure URLs and credentials before persisting a run message', function (): void {

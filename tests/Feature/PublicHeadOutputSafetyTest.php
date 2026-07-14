@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Capell\Core\Models\Language;
 use Capell\Core\Models\Layout;
 use Capell\Core\Models\Page;
+use Capell\Core\Models\PageUrl;
 use Capell\Core\Models\Site;
 use Capell\Core\Models\Theme;
 use Capell\Frontend\Data\FrontendAssetManifestData;
@@ -118,8 +119,16 @@ function frontendOptimizerSetPublicHeadContext(
         ->withTranslations($language, ['title' => 'Public Page'])
         ->create();
 
-    $site->load(['language', 'siteDomain', 'siteDomains', 'translation']);
-    $page->load(['pageUrl', 'pageUrls.language', 'pageUrls.siteDomain', 'translation']);
+    $site->load(['language', 'siteDomains', 'translation']);
+    $site->setRelation('siteDomain', $site->siteDomains->firstWhere('default', true));
+    $page->load(['pageUrls.language', 'translation']);
+    $page->pageUrls->each(function (PageUrl $pageUrl) use ($site): void {
+        $pageUrl->setRelation(
+            'siteDomain',
+            $site->siteDomains->firstWhere('language_id', $pageUrl->language_id),
+        );
+    });
+    $page->setRelation('pageUrl', $page->pageUrls->first());
 
     app()->instance(CapellFrontendContext::class, new CapellFrontendContext(new FrontendContext(
         site: $site,

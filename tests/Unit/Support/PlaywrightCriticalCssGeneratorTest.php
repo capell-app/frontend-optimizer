@@ -75,7 +75,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
         'fold_multiplier' => 1.0,
         'wait_strategy' => 'domcontentloaded',
     ]);
-    expect($payload['max_inline_css_bytes'])->toBe(20000);
+    expect($payload['max_inline_css_bytes'])->toBe(100000);
 });
 
 it('rejects an unregistered critical CSS generation target before launching a browser', function (): void {

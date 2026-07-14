@@ -1,5 +1,9 @@
 import fs from 'node:fs/promises'
 import { chromium } from 'playwright'
+import {
+    mergeCriticalCssRules,
+    rankCriticalCssRules,
+} from './rank-critical-css-rules.mjs'
 
 const [payloadPath, outputPath] = process.argv.slice(2)
 
@@ -73,8 +77,7 @@ const browser = await chromium.launch({
             .join(', ')}`,
     ],
 })
-const criticalRuleCounts = new Map()
-const criticalRuleOrder = new Map()
+const criticalRuleOccurrences = []
 const captures = targets.map((target) => ({ target }))
 const wait = (milliseconds) =>
     new Promise((resolve) => setTimeout(resolve, milliseconds))
@@ -108,7 +111,7 @@ const capture = async ({ target }) => {
         ignoreHTTPSErrors: payload.ignore_https_errors === true,
         viewport: viewports[0],
     })
-    const targetRules = new Set()
+    const targetRules = new Map()
 
     await page.route('**/*', async (route) => {
         const requestUrl = new URL(route.request().url())
@@ -152,6 +155,74 @@ const capture = async ({ target }) => {
         return
     }
 
+    const activatedStylesheetPaths = await page.evaluate((stylesheetPaths) => {
+        const normalizePath = (path) => {
+            try {
+                return new URL(path, window.location.href).pathname
+            } catch {
+                return path
+            }
+        }
+        const eligiblePaths = stylesheetPaths.map(normalizePath)
+        const links = Array.from(
+            document.querySelectorAll('link[rel="stylesheet"]'),
+        ).filter((link) => {
+            if (eligiblePaths.length === 0) {
+                return true
+            }
+
+            const path = normalizePath(link.href)
+
+            return eligiblePaths.some(
+                (eligiblePath) =>
+                    path === eligiblePath || path.endsWith(eligiblePath),
+            )
+        })
+
+        for (const link of links) {
+            link.media = 'all'
+        }
+
+        return links.map((link) => normalizePath(link.href))
+    }, eligibleStylesheetPaths)
+
+    for (const stylesheetPath of activatedStylesheetPaths) {
+        await page.waitForFunction(
+            (path) =>
+                Array.from(document.styleSheets).some((stylesheet) => {
+                    if (!stylesheet.href) {
+                        return false
+                    }
+
+                    const stylesheetUrl = new URL(
+                        stylesheet.href,
+                        window.location.href,
+                    )
+
+                    if (stylesheetUrl.pathname !== path) {
+                        return false
+                    }
+
+                    try {
+                        return stylesheet.cssRules.length > 0
+                    } catch {
+                        return false
+                    }
+                }),
+            stylesheetPath,
+        )
+    }
+
+    await page.evaluate(
+        () =>
+            new Promise((resolve) => {
+                document
+                    .querySelectorAll('style[data-critical-css]')
+                    .forEach((style) => style.remove())
+                requestAnimationFrame(resolve)
+            }),
+    )
+
     for (const viewport of viewports) {
         await page.setViewportSize(viewport)
 
@@ -179,6 +250,7 @@ const capture = async ({ target }) => {
                         options
                     const collectedRules = []
                     const themeDeclarations = new Map()
+                    let ruleSequence = 0
                     const viewportHeight =
                         (window.innerHeight ||
                             document.documentElement.clientHeight) *
@@ -228,63 +300,151 @@ const capture = async ({ target }) => {
                     const elementIsAboveFold = (element) => {
                         const rectangle = element.getBoundingClientRect()
 
-                        return (
+                        if (
                             rectangle.width > 0 &&
                             rectangle.height > 0 &&
                             rectangle.top < viewportHeight &&
                             rectangle.bottom > 0 &&
                             rectangle.left < viewportWidth * 2 &&
                             rectangle.right > viewportWidth * -1
+                        ) {
+                            return true
+                        }
+
+                        if (
+                            window.getComputedStyle(element).display !==
+                            'contents'
+                        ) {
+                            return false
+                        }
+
+                        return Array.from(element.children).some(
+                            elementIsAboveFold,
                         )
                     }
 
-                    const selectorIsAboveFold = (selectorText) => {
-                        for (const selector of selectorText.split(',')) {
-                            const normalizedSelector = selector.trim()
+                    const splitSelectorList = (selectorText) => {
+                        const selectors = []
+                        let currentSelector = ''
+                        let depth = 0
+                        let quote = null
+                        let escaped = false
+
+                        for (const character of selectorText) {
+                            if (escaped) {
+                                currentSelector += character
+                                escaped = false
+
+                                continue
+                            }
+
+                            if (character === '\\') {
+                                currentSelector += character
+                                escaped = true
+
+                                continue
+                            }
+
+                            if (quote !== null) {
+                                currentSelector += character
+
+                                if (character === quote) {
+                                    quote = null
+                                }
+
+                                continue
+                            }
+
+                            if (character === '"' || character === "'") {
+                                currentSelector += character
+                                quote = character
+
+                                continue
+                            }
+
+                            if (character === '(' || character === '[') {
+                                depth += 1
+                            } else if (character === ')' || character === ']') {
+                                depth = Math.max(0, depth - 1)
+                            }
+
+                            if (character === ',' && depth === 0) {
+                                selectors.push(currentSelector)
+                                currentSelector = ''
+
+                                continue
+                            }
+
+                            currentSelector += character
+                        }
+
+                        selectors.push(currentSelector)
+
+                        return selectors
+                    }
+
+                    const selectorIsAboveFold = (selectorText) =>
+                        splitSelectorList(selectorText).some((selector) => {
+                            const hadPseudoElement =
+                                /::[a-z-]+|:(?:before|after|first-line|first-letter)\b/i.test(
+                                    selector,
+                                )
+                            const querySelector = selector
+                                .replace(/::[a-z-]+(?:\([^)]*\))?/gi, '')
+                                .replace(
+                                    /:(?:before|after|first-line|first-letter)\b/gi,
+                                    '',
+                                )
+                                .trim()
+                            const normalizedQuery =
+                                querySelector === '' && hadPseudoElement
+                                    ? '*'
+                                    : querySelector
+
+                            if (normalizedQuery === '') {
+                                return false
+                            }
 
                             if (
-                                normalizedSelector === '' ||
-                                normalizedSelector.includes('::')
+                                [':root', 'html', 'body'].includes(
+                                    normalizedQuery,
+                                )
                             ) {
-                                continue
+                                return true
                             }
 
                             try {
-                                const elements = Array.from(
-                                    document.querySelectorAll(
-                                        normalizedSelector,
-                                    ),
-                                )
-
-                                if (
-                                    elements.length > 0 &&
-                                    /(contents|hidden|invisible|translate|fixed|absolute)/.test(
-                                        normalizedSelector,
-                                    )
-                                ) {
-                                    return true
-                                }
-
-                                if (
-                                    [':root', 'html', 'body'].includes(
-                                        normalizedSelector,
-                                    )
-                                ) {
-                                    return true
-                                }
-
-                                for (const element of elements) {
-                                    if (elementIsAboveFold(element)) {
-                                        return true
-                                    }
-                                }
+                                return Array.from(
+                                    document.querySelectorAll(normalizedQuery),
+                                ).some(elementIsAboveFold)
                             } catch {
-                                continue
+                                return false
                             }
-                        }
+                        })
 
-                        return false
-                    }
+                    const selectorMatchesDocument = (selectorText) =>
+                        splitSelectorList(selectorText).some((selector) => {
+                            const querySelector = selector
+                                .replace(/::[a-z-]+(?:\([^)]*\))?/gi, '')
+                                .replace(
+                                    /:(?:before|after|first-line|first-letter)\b/gi,
+                                    '',
+                                )
+                                .trim()
+
+                            if (querySelector === '') {
+                                return false
+                            }
+
+                            try {
+                                return (
+                                    document.querySelector(querySelector) !==
+                                    null
+                                )
+                            } catch {
+                                return false
+                            }
+                        })
 
                     const collectThemeDeclarations = (rule) => {
                         const selectorDeclarations =
@@ -323,15 +483,36 @@ const capture = async ({ target }) => {
                     }
 
                     const collectRule = (rule, context = {}) => {
+                        const sourceOrder = ruleSequence
+                        const isActive = context.isActive !== false
+                        ruleSequence += 1
+
                         if (rule instanceof CSSStyleRule) {
                             if (context.layerName === 'theme') {
-                                collectThemeDeclarations(rule)
+                                if (isActive) {
+                                    collectThemeDeclarations(rule)
+                                }
 
                                 return []
                             }
 
-                            if (selectorIsAboveFold(rule.selectorText)) {
-                                return [rule.cssText]
+                            if (
+                                isActive &&
+                                (selectorIsAboveFold(rule.selectorText) ||
+                                    (['none', 'hidden'].includes(
+                                        rule.style.display,
+                                    ) &&
+                                        selectorMatchesDocument(
+                                            rule.selectorText,
+                                        )) ||
+                                    (rule.style.visibility === 'hidden' &&
+                                        selectorMatchesDocument(
+                                            rule.selectorText,
+                                        )))
+                            ) {
+                                return [
+                                    { css: rule.cssText, order: sourceOrder },
+                                ]
                             }
 
                             return []
@@ -341,7 +522,9 @@ const capture = async ({ target }) => {
                             rule instanceof CSSFontFaceRule ||
                             rule instanceof CSSKeyframesRule
                         ) {
-                            return [rule.cssText]
+                            return isActive
+                                ? [{ css: rule.cssText, order: sourceOrder }]
+                                : []
                         }
 
                         if (
@@ -366,44 +549,73 @@ const capture = async ({ target }) => {
                                 return []
                             }
 
-                            return nestedRules.map((nestedRule) =>
-                                layerName === ''
-                                    ? `@layer { ${nestedRule} }`
-                                    : `@layer ${layerName} { ${nestedRule} }`,
-                            )
+                            return nestedRules.map((nestedRule) => ({
+                                ...nestedRule,
+                                css:
+                                    layerName === ''
+                                        ? `@layer { ${nestedRule.css} }`
+                                        : `@layer ${layerName} { ${nestedRule.css} }`,
+                            }))
                         }
 
                         if (rule instanceof CSSMediaRule) {
-                            if (
-                                !window.matchMedia(rule.conditionText).matches
-                            ) {
-                                return []
-                            }
+                            const mediaMatches =
+                                isActive &&
+                                window.matchMedia(rule.conditionText).matches
 
                             const nestedRules = collectNestedRules(
                                 rule.cssRules,
-                                context,
+                                {
+                                    ...context,
+                                    isActive: mediaMatches,
+                                },
                             )
 
                             if (nestedRules.length > 0) {
-                                return [
-                                    `@media ${rule.conditionText} { ${nestedRules.join(' ')} }`,
-                                ]
+                                return nestedRules.map((nestedRule) => ({
+                                    ...nestedRule,
+                                    css: `@media ${rule.conditionText} { ${nestedRule.css} }`,
+                                }))
                             }
 
                             return []
                         }
 
                         if (rule instanceof CSSSupportsRule) {
+                            const supportsCondition =
+                                isActive && CSS.supports(rule.conditionText)
+                            const nestedRules = collectNestedRules(
+                                rule.cssRules,
+                                {
+                                    ...context,
+                                    isActive: supportsCondition,
+                                },
+                            )
+
+                            if (nestedRules.length > 0) {
+                                return nestedRules.map((nestedRule) => ({
+                                    ...nestedRule,
+                                    css: `@supports ${rule.conditionText} { ${nestedRule.css} }`,
+                                }))
+                            }
+
+                            return []
+                        }
+
+                        if (
+                            typeof CSSContainerRule !== 'undefined' &&
+                            rule instanceof CSSContainerRule
+                        ) {
                             const nestedRules = collectNestedRules(
                                 rule.cssRules,
                                 context,
                             )
 
                             if (nestedRules.length > 0) {
-                                return [
-                                    `@supports ${rule.conditionText} { ${nestedRules.join(' ')} }`,
-                                ]
+                                return nestedRules.map((nestedRule) => ({
+                                    ...nestedRule,
+                                    css: `@container ${rule.conditionText} { ${nestedRule.css} }`,
+                                }))
                             }
 
                             return []
@@ -442,7 +654,7 @@ const capture = async ({ target }) => {
                     }
 
                     for (const rule of collectedRules) {
-                        findUsedThemeVariables(rule)
+                        findUsedThemeVariables(rule.css)
                     }
 
                     let previousSize = -1
@@ -464,7 +676,7 @@ const capture = async ({ target }) => {
                     }
 
                     const themeRules = Array.from(themeDeclarations.entries())
-                        .map(([selector, declarations]) => {
+                        .map(([selector, declarations], index) => {
                             const declarationText = Array.from(
                                 usedThemeVariables,
                             )
@@ -479,9 +691,23 @@ const capture = async ({ target }) => {
 
                             return declarationText === ''
                                 ? null
-                                : `${selector} { ${declarationText} }`
+                                : {
+                                      css: `${selector} { ${declarationText} }`,
+                                      order: index - themeDeclarations.size,
+                                      themeDeclarations: Object.fromEntries(
+                                          Array.from(usedThemeVariables)
+                                              .filter((variable) =>
+                                                  declarations.has(variable),
+                                              )
+                                              .map((variable) => [
+                                                  variable,
+                                                  declarations.get(variable),
+                                              ]),
+                                      ),
+                                      themeSelector: selector,
+                                  }
                         })
-                        .filter((rule) => typeof rule === 'string')
+                        .filter((rule) => rule !== null)
 
                     return [...themeRules, ...collectedRules]
                 },
@@ -492,21 +718,24 @@ const capture = async ({ target }) => {
                 },
             )
 
-            for (const rule of rules) {
-                targetRules.add(rule)
+            for (const rule of mergeCriticalCssRules(rules)) {
+                const occurrenceKey = rule.themeSelector
+                    ? `theme\u0000${rule.themeSelector}`
+                    : `${rule.order}\u0000${rule.css}`
+
+                const existingRule = targetRules.get(occurrenceKey)
+                const [mergedRule] = mergeCriticalCssRules(
+                    existingRule ? [existingRule, rule] : [rule],
+                )
+
+                targetRules.set(occurrenceKey, mergedRule)
             }
         }
     }
 
     await page.close()
 
-    for (const rule of targetRules) {
-        if (!criticalRuleOrder.has(rule)) {
-            criticalRuleOrder.set(rule, criticalRuleOrder.size)
-        }
-
-        criticalRuleCounts.set(rule, (criticalRuleCounts.get(rule) ?? 0) + 1)
-    }
+    criticalRuleOccurrences.push(...targetRules.values())
 }
 
 try {
@@ -533,23 +762,8 @@ await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, {
 const outputRules = []
 let outputBytes = 0
 
-const themePriority = (rule) =>
-    /^\s*(?::root|\.dark(?:\s|,|\{)|\[data-theme)/.test(rule) ? 1 : 0
-const rankedRules = Array.from(criticalRuleCounts.keys()).sort(
-    (left, right) => {
-        const priorityDifference = themePriority(right) - themePriority(left)
-
-        if (priorityDifference !== 0) {
-            return priorityDifference
-        }
-
-        const frequencyDifference =
-            criticalRuleCounts.get(right) - criticalRuleCounts.get(left)
-
-        return frequencyDifference !== 0
-            ? frequencyDifference
-            : criticalRuleOrder.get(left) - criticalRuleOrder.get(right)
-    },
+const rankedRules = rankCriticalCssRules(
+    mergeCriticalCssRules(criticalRuleOccurrences),
 )
 
 for (const rule of rankedRules) {

@@ -21,7 +21,7 @@ use Capell\FrontendOptimizer\Tests\Fixtures\HintedFrontendAssetRequirementData;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 
-it('converts a Capell manifest into a site scoped optimizer profile', function (): void {
+it('converts a Capell manifest into a page URL scoped optimizer profile', function (): void {
     Storage::fake('local');
     Bus::fake();
     config()->set('capell-frontend.asset_build_tool', 'public');
@@ -41,8 +41,12 @@ it('converts a Capell manifest into a site scoped optimizer profile', function (
     throw_unless(is_array($signature), RuntimeException::class, 'Expected render profile signature.');
     $signatureContext = $signature['context'] ?? null;
     throw_unless(is_array($signatureContext), RuntimeException::class, 'Expected render profile context signature.');
+    $signatureLayout = $signatureContext['layout'] ?? null;
+    $signaturePage = $signatureContext['page'] ?? null;
     $signatureSite = $signatureContext['site'] ?? null;
     $signatureTheme = $signatureContext['theme'] ?? null;
+    throw_unless(is_array($signatureLayout), RuntimeException::class, 'Expected render profile layout signature.');
+    throw_unless(is_array($signaturePage), RuntimeException::class, 'Expected render profile page signature.');
     throw_unless(is_array($signatureSite), RuntimeException::class, 'Expected render profile site signature.');
     throw_unless(is_array($signatureTheme), RuntimeException::class, 'Expected render profile theme signature.');
 
@@ -59,10 +63,11 @@ it('converts a Capell manifest into a site scoped optimizer profile', function (
         ->toContain('capell-theme-foundation')
         ->toContain('capell-frontend.js')
         ->not->toContain('capell-app/theme-foundation')
-        ->and($profile->scope)->toBe('site')
+        ->and($profile->scope)->toBe('page_url')
         ->and($profile->label)->toBe($context->layout?->key . ' / ' . $context->theme?->key)
-        ->and($signatureContext)->not->toHaveKey('page')
-        ->and($signatureContext)->not->toHaveKey('layout')
+        ->and($signatureContext)->toHaveKeys(['page', 'layout', 'url'])
+        ->and($signatureLayout['id'])->toBe($context->layout?->getKey())
+        ->and($signaturePage['id'])->toBe($context->page?->getKey())
         ->and($signatureSite['id'])->toBe($context->site?->getKey())
         ->and($signatureTheme['id'])->toBe($context->theme?->getKey())
         ->and($firstAsset['handle'])->toBe('theme-foundation:css')
@@ -98,7 +103,7 @@ it('inlines generated critical css and defers the full Foundation stylesheet', f
 
     expect($html)
         ->toContain('<style data-critical-css="' . $artifact->hash . '">body { margin: 0; }' . PHP_EOL . '.hero { display: grid; }</style>')
-        ->toContain('<link rel="stylesheet" href="http://localhost/build/resources/css/capell/frontend.css" media="print" onload="this.media=\'all\'">')
+        ->toContain('<link rel="stylesheet" href="http://localhost/build/resources/css/capell/frontend.css" media="print" data-deferred-stylesheet onload="this.media=\'all\'">')
         ->toContain('<noscript><link rel="stylesheet" href="http://localhost/build/resources/css/capell/frontend.css"></noscript>')
         ->not->toContain('editor')
         ->not->toContain('signed');

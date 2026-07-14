@@ -1,0 +1,46 @@
+<?php
+
+declare(strict_types=1);
+
+it('preserves responsive container query wrappers', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    expect($source)
+        ->toContain('rule instanceof CSSContainerRule')
+        ->toContain('rule.conditionText')
+        ->toContain('@container ${rule.conditionText}')
+        ->not->toContain('rule.containerName');
+});
+
+it('activates the full eligible stylesheet before replacing an existing artifact', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    expect($source)
+        ->toContain("'link[rel=\"stylesheet\"]'")
+        ->toContain("link.media = 'all'")
+        ->toContain("'style[data-critical-css]'")
+        ->toContain('style.remove()');
+});
+
+it('uses rendered geometry instead of selector-name shortcuts for fold detection', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+    $normalizedSource = preg_replace('/\s+/', ' ', $source);
+
+    expect($normalizedSource)
+        ->toContain("window.getComputedStyle(element).display !== 'contents'")
+        ->toContain('splitSelectorList(selectorText)')
+        ->toContain("? '*'")
+        ->toContain('.replace(/::[a-z-]+')
+        ->toContain('document.querySelectorAll(normalizedQuery)')
+        ->not->toContain('/(contents|hidden|invisible|translate|fixed|absolute)/');
+});
+
+it('preserves active hide rules for rendered nodes to prevent layout flashes', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+    $normalizedSource = preg_replace('/\s+/', ' ', $source);
+
+    expect($normalizedSource)
+        ->toContain('const selectorMatchesDocument = (selectorText) =>')
+        ->toContain("['none', 'hidden'].includes( rule.style.display")
+        ->toContain("rule.style.visibility === 'hidden'");
+});

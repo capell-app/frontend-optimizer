@@ -176,11 +176,11 @@ class RenderProfileAssetRenderer
         return match ($strategy) {
             AssetLoadingStrategy::Critical => $hasInlineCriticalCss ? '' : sprintf('<link rel="stylesheet" href="%s">', $href),
             AssetLoadingStrategy::Blocking => sprintf('<link rel="stylesheet" href="%s">', $href),
-            AssetLoadingStrategy::Preload => sprintf('<link rel="preload" as="style" href="%s" onload="this.onload=null;this.rel=\'stylesheet\'"><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $href),
+            AssetLoadingStrategy::Preload => sprintf('<link rel="preload" as="style" href="%s" data-deferred-stylesheet onload="this.onload=null;this.rel=\'stylesheet\'"><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $href),
             AssetLoadingStrategy::Deferred,
             AssetLoadingStrategy::Lazy,
             AssetLoadingStrategy::Interaction,
-            AssetLoadingStrategy::Idle => sprintf('<link rel="stylesheet" href="%s" media="print" onload="this.media=\'all\'"><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $href),
+            AssetLoadingStrategy::Idle => sprintf('<link rel="stylesheet" href="%s" media="print" data-deferred-stylesheet onload="this.media=\'all\'"><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $href),
         };
     }
 

@@ -100,6 +100,7 @@ final class CriticalCssSettings
             'enabled' => $this->enabled(),
             'extra_fold_pixels' => $this->extraFoldPixels(),
             'fold_multiplier' => $this->foldMultiplier(),
+            'generator_fingerprint' => $this->generatorFingerprint(),
             'max_inline_css_bytes' => $this->maxInlineCssBytes(),
             'playwright_wait_strategy' => $this->playwrightWaitStrategy(),
             'profile_scope' => $this->scope()->value,
@@ -130,6 +131,22 @@ final class CriticalCssSettings
         $context = $signature['context'] ?? [];
 
         return is_array($context) && $this->pageTypeDisablesCriticalCss($context);
+    }
+
+    private function generatorFingerprint(): ?string
+    {
+        $scriptPath = config('capell-frontend-optimizer.playwright.script');
+        $scriptPath = is_string($scriptPath) && $scriptPath !== ''
+            ? $scriptPath
+            : dirname(__DIR__, 2) . '/resources/js/generate-critical-css.mjs';
+
+        if (! is_file($scriptPath)) {
+            return null;
+        }
+
+        $fingerprint = hash_file('sha256', $scriptPath);
+
+        return is_string($fingerprint) ? $fingerprint : null;
     }
 
     private function settings(): ?FrontendOptimizerSettings

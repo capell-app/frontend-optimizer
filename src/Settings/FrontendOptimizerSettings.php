@@ -15,11 +15,12 @@ final class FrontendOptimizerSettings extends Settings implements SettingsContra
 
     public bool $automatic_generation = true;
 
-    public string $profile_scope = OptimizationScope::Site->value;
+    public string $profile_scope = OptimizationScope::PageUrl->value;
 
     /** @var array<int|string, string> */
     public array $viewports = [
         '390x844',
+        '768x1024',
         '1440x900',
     ];
 
@@ -31,7 +32,7 @@ final class FrontendOptimizerSettings extends Settings implements SettingsContra
 
     public int $playwright_timeout = 120;
 
-    public int $max_inline_css_bytes = 20000;
+    public int $max_inline_css_bytes = 100000;
 
     public static function group(): string
     {

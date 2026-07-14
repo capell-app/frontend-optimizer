@@ -7,6 +7,7 @@ use Capell\FrontendOptimizer\Data\FrontendResourceHintData;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
+use Illuminate\Support\Facades\File;
 
 it('creates a deterministic render profile hash from normalized context and assets', function (): void {
     $first = ResolveRenderProfileAction::run(
@@ -73,6 +74,32 @@ it('changes the render profile hash when critical css fold settings change', fun
 
     expect($first->hash)->not()->toBe($second->hash)
         ->and($first->signature['critical_css'])->toHaveKey('viewports');
+});
+
+it('changes the render profile hash when the critical css generator changes', function (): void {
+    $scriptPath = storage_path('framework/testing/critical-css-generator.mjs');
+    File::ensureDirectoryExists(dirname($scriptPath));
+    File::put($scriptPath, 'export const version = 1;');
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+
+    $first = ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [FrontendAssetSet::make()->css('hero', 'hero.css')],
+    );
+
+    File::put($scriptPath, 'export const version = 2;');
+
+    $second = ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [FrontendAssetSet::make()->css('hero', 'hero.css')],
+    );
+
+    expect($first->hash)->not()->toBe($second->hash)
+        ->and($first->signature['critical_css']['generator_fingerprint'])->not->toBeNull()
+        ->and($first->signature['critical_css']['generator_fingerprint'])
+        ->not->toBe($second->signature['critical_css']['generator_fingerprint']);
 });
 
 it('includes resource hints in the render profile signature', function (): void {
