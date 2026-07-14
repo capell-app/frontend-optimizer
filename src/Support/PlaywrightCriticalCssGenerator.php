@@ -100,6 +100,13 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             'Critical CSS generation target is not an enabled registered site domain.',
         );
 
+        $privateTargetsAllowed = config('capell-frontend-optimizer.playwright.allow_private_network_targets') === true;
+        $configuredAddress = $privateTargetsAllowed
+            ? config('capell-frontend-optimizer.playwright.private_target_address')
+            : null;
+        $resolvedConfiguredAddress = is_string($configuredAddress) && $configuredAddress !== ''
+            ? gethostbyname($configuredAddress)
+            : null;
         $records = filter_var($host, FILTER_VALIDATE_IP) !== false
             ? [['ip' => $host]]
             : dns_get_record($host, DNS_A | DNS_AAAA);
@@ -110,7 +117,10 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             $records,
         ))));
 
-        $privateTargetsAllowed = config('capell-frontend-optimizer.playwright.allow_private_network_targets') === true;
+        if ($privateTargetsAllowed && is_string($resolvedConfiguredAddress) && filter_var($resolvedConfiguredAddress, FILTER_VALIDATE_IP) !== false) {
+            $addresses = [$resolvedConfiguredAddress];
+        }
+
         throw_if(
             $addresses === [] || (! $privateTargetsAllowed && collect($addresses)->contains(
                 fn (string $address): bool => filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false,
@@ -118,18 +128,6 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             InvalidArgumentException::class,
             'Critical CSS generation target is not allowed.',
         );
-
-        if ($privateTargetsAllowed) {
-            $configuredAddress = config('capell-frontend-optimizer.playwright.private_target_address');
-
-            if (is_string($configuredAddress) && $configuredAddress !== '') {
-                $resolvedAddress = gethostbyname($configuredAddress);
-
-                if (filter_var($resolvedAddress, FILTER_VALIDATE_IP) !== false) {
-                    $addresses = [$resolvedAddress];
-                }
-            }
-        }
 
         $targetUrl = $url;
         $configuredScheme = config('capell-frontend-optimizer.playwright.private_target_scheme');

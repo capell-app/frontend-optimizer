@@ -116,6 +116,33 @@ it('allows an explicitly enabled registered private target for local generation'
         ->toEndWith($artifact->hash . '.css');
 });
 
+it('uses an explicit private address when the registered hostname has no public DNS record', function (): void {
+    $scriptPath = storage_path('app/frontend-optimizer-test/private-hostname-target.mjs');
+    File::ensureDirectoryExists(dirname($scriptPath));
+    File::put($scriptPath, <<<'JS_WRAP'
+    import fs from 'node:fs/promises';
+
+    const [, outputPath] = process.argv.slice(2);
+    await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, { recursive: true });
+    await fs.writeFile(outputPath, 'body{}\n');
+    JS_WRAP);
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+    config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+    config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
+    config()->set('capell-frontend-optimizer.playwright.private_target_address', '127.0.0.1');
+    SiteDomain::factory()->create(['domain' => 'staging.example.invalid', 'scheme' => 'https']);
+
+    $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
+        scope: OptimizationScope::Site,
+        context: ['site' => 1],
+        assetSets: [],
+        urls: ['https://staging.example.invalid'],
+    ));
+
+    expect(resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact))
+        ->toEndWith($artifact->hash . '.css');
+});
+
 function frontendOptimizerSupportNodeBinary(): string
 {
     $candidates = array_filter([
