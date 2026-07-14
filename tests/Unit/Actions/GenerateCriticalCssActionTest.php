@@ -235,6 +235,15 @@ it('serializes critical css jobs by artifact', function (): void {
         ->and($middleware[0])->toBeInstanceOf(WithoutOverlapping::class);
 });
 
+it('bounds an abandoned generation lock to the configured browser timeout', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/src/Actions/GenerateCriticalCssAction.php');
+
+    expect($source)
+        ->toContain("config('capell-frontend-optimizer.playwright.timeout', 120) + 30")
+        ->toContain('->block($lockSeconds')
+        ->not->toContain('->block(900');
+});
+
 it('redacts provider failures before encrypted persistence and queue serialization', function (): void {
     $artifact = criticalCssArtifact('profile-redacted-failure');
     $profile = FrontendRenderProfile::query()->create([

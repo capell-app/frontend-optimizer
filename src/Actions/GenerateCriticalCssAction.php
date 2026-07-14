@@ -25,8 +25,13 @@ class GenerateCriticalCssAction
 
     public function handle(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile): string
     {
-        return Cache::lock('capell-frontend-optimizer:critical-css:' . $artifact->getKey(), 900)
-            ->block(900, fn (): string => $this->generateWithLock($artifact, $profile));
+        $lockSeconds = max(
+            30,
+            (int) config('capell-frontend-optimizer.playwright.timeout', 120) + 30,
+        );
+
+        return Cache::lock('capell-frontend-optimizer:critical-css:' . $artifact->getKey(), $lockSeconds)
+            ->block($lockSeconds, fn (): string => $this->generateWithLock($artifact, $profile));
     }
 
     private function generateWithLock(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile): string
