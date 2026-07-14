@@ -194,6 +194,40 @@ it('does not rerun a critical css job for a profile that already has generated c
     expect($profile->runs()->count())->toBe(0);
 });
 
+it('does not regenerate an artifact completed while another generator waited for its lock', function (): void {
+    Storage::fake('local');
+    $path = 'capell/frontend-optimizer/critical-css/profile-converged.css';
+    Storage::disk('local')->put($path, 'body{color:#111}');
+
+    $artifact = criticalCssArtifact('profile-converged');
+    $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
+        'hash' => 'profile-converged',
+        'scope' => OptimizationScope::Layout->value,
+        'signature' => ['assets' => []],
+        'status' => OptimizationStatus::Pending->value,
+    ]);
+    $artifact->forceFill([
+        'critical_css_path' => $path,
+        'status' => OptimizationStatus::Generated->value,
+    ])->save();
+    $generator = new class implements CriticalCssGenerator
+    {
+        public function generate(FrontendCriticalCssArtifact $artifact): string
+        {
+            unset($artifact);
+
+            throw new RuntimeException('Generator should not run.');
+        }
+    };
+
+    $result = (new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction))
+        ->handle($artifact, $profile);
+
+    expect($result)->toBe($path)
+        ->and($profile->runs()->count())->toBe(0);
+});
+
 it('serializes critical css jobs by artifact', function (): void {
     $middleware = (new GenerateCriticalCssJob(42, 84))->middleware();
 
