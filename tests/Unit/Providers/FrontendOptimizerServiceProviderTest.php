@@ -7,7 +7,7 @@ use Capell\Admin\Contracts\Extenders\PageSchemaExtender;
 use Capell\Admin\Contracts\Extenders\SiteSchemaExtender;
 use Capell\Admin\Support\Extensions\ExtensionManagementSurfaceRegistry;
 use Capell\Core\Support\Settings\SettingsSchemaRegistry;
-use Capell\Frontend\Contracts\FrontendAssetManifestRenderer;
+use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\Frontend\Data\CacheInvalidationRule;
 use Capell\Frontend\Support\Cache\CacheInvalidationRegistry;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
@@ -18,7 +18,7 @@ use Capell\FrontendOptimizer\Filament\Settings\FrontendOptimizerSettingsSchema;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
-use Capell\FrontendOptimizer\Support\CapellFrontendAssetManifestRenderer;
+use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
 
 it('binds the required playwright generator', function (): void {
@@ -26,7 +26,7 @@ it('binds the required playwright generator', function (): void {
 });
 
 it('binds the Capell frontend asset manifest renderer when installed', function (): void {
-    expect(resolve(FrontendAssetManifestRenderer::class))->toBeInstanceOf(CapellFrontendAssetManifestRenderer::class);
+    expect(resolve(FrontendResourcePlanRenderer::class))->toBeInstanceOf(CapellFrontendResourcePlanRenderer::class);
 });
 
 it('exposes frontend optimizer settings defaults', function (): void {

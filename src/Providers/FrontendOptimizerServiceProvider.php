@@ -13,7 +13,7 @@ use Capell\Admin\Enums\ConfiguratorTypeEnum;
 use Capell\Admin\Facades\CapellAdmin;
 use Capell\Core\Facades\CapellCore;
 use Capell\Core\Support\Packages\AbstractPackageServiceProvider;
-use Capell\Frontend\Contracts\FrontendAssetManifestRenderer;
+use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\Frontend\Events\FrontendContextResolved;
 use Capell\Frontend\Support\Cache\CacheInvalidationRegistry;
 use Capell\FrontendOptimizer\Actions\RenderProfileAssetsAction;
@@ -29,7 +29,7 @@ use Capell\FrontendOptimizer\Listeners\CaptureCriticalCssPageTypeOptOut;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
-use Capell\FrontendOptimizer\Support\CapellFrontendAssetManifestRenderer;
+use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
 use Illuminate\Support\Facades\Blade;
@@ -79,7 +79,7 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
                 return;
             }
 
-            $this->app->singleton(FrontendAssetManifestRenderer::class, CapellFrontendAssetManifestRenderer::class);
+            $this->app->singleton(FrontendResourcePlanRenderer::class, CapellFrontendResourcePlanRenderer::class);
             $this->registerSettings();
             $this->registerAdminSurface();
             $this->registerCacheInvalidationDependencies();

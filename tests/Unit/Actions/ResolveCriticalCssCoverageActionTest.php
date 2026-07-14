@@ -9,7 +9,7 @@ use Capell\Core\Models\PageUrl;
 use Capell\Core\Models\Site;
 use Capell\Core\Models\SiteDomain;
 use Capell\Core\Models\Theme;
-use Capell\Frontend\Data\FrontendAssetContextData;
+use Capell\Frontend\Data\FrontendResourceContextData;
 use Capell\Frontend\Data\FrontendRuntimeManifestData;
 use Capell\Frontend\Enums\RenderingStrategyEnum;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssCoverageAction;
@@ -56,7 +56,7 @@ it('selects one canonical public URL per render shape plus explicitly unique pag
     }
 
     $coverage = ResolveCriticalCssCoverageAction::run(
-        new FrontendAssetContextData(
+        new FrontendResourceContextData(
             page: $home,
             site: $site,
             language: $language,
@@ -76,7 +76,7 @@ it('selects one canonical public URL per render shape plus explicitly unique pag
 });
 
 it('uses only the current URL outside site scope', function (): void {
-    $context = new FrontendAssetContextData(
+    $context = new FrontendResourceContextData(
         page: null,
         site: null,
         language: null,
@@ -118,7 +118,7 @@ it('uses each page URL registered domain and caches site coverage', function ():
     ]);
     PageUrl::factory()->site($site)->language($english)->page($englishPage)->create(['url' => '/about']);
     PageUrl::factory()->site($site)->language($french)->page($frenchPage)->create(['url' => '/a-propos']);
-    $context = new FrontendAssetContextData(
+    $context = new FrontendResourceContextData(
         page: $englishPage,
         site: $site,
         language: $english,
