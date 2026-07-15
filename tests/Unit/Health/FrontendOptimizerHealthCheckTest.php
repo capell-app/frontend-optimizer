@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
-use Capell\Frontend\Contracts\FrontendAssetManifestRenderer;
-use Capell\Frontend\Support\Assets\DefaultFrontendAssetManifestRenderer;
+use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
+use Capell\Frontend\Support\Assets\DefaultFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
@@ -53,7 +53,7 @@ it('passes when the renderer, storage paths, generator, and queue are ready', fu
 });
 
 it('fails the renderer binding check when the default renderer is bound', function (): void {
-    app()->instance(FrontendAssetManifestRenderer::class, resolve(DefaultFrontendAssetManifestRenderer::class));
+    app()->instance(FrontendResourcePlanRenderer::class, resolve(DefaultFrontendResourcePlanRenderer::class));
 
     $check = new FrontendOptimizerHealthCheck;
 

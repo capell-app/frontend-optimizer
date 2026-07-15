@@ -7,17 +7,23 @@ use Capell\Core\Models\Layout;
 use Capell\Core\Models\Page;
 use Capell\Core\Models\Site;
 use Capell\Core\Models\Theme;
-use Capell\Frontend\Data\FrontendAssetContextData;
-use Capell\Frontend\Data\FrontendAssetManifestData;
-use Capell\Frontend\Data\FrontendAssetRequirementData;
+use Capell\Frontend\Data\Assets\FrontendResourceHintData;
+use Capell\Frontend\Data\Assets\FrontendResourcePlanData;
+use Capell\Frontend\Data\Assets\ResolvedFrontendResourceData;
+use Capell\Frontend\Data\FrontendResourceContextData;
 use Capell\Frontend\Data\FrontendRuntimeManifestData;
+use Capell\Frontend\Enums\CrossOrigin;
+use Capell\Frontend\Enums\FetchPriority;
+use Capell\Frontend\Enums\FrontendResourceHintAs;
+use Capell\Frontend\Enums\FrontendResourceHintKind;
+use Capell\Frontend\Enums\FrontendResourceKind;
+use Capell\Frontend\Enums\FrontendResourcePlacement;
 use Capell\Frontend\Enums\RenderingStrategyEnum;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CapellFrontendAssetManifestRenderer;
-use Capell\FrontendOptimizer\Tests\Fixtures\HintedFrontendAssetRequirementData;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 
@@ -30,7 +36,7 @@ it('converts a Capell manifest into a page URL scoped optimizer profile', functi
     $context = optimizerRendererContext();
     $manifest = optimizerRendererManifest();
 
-    $html = resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context)->toHtml();
+    $html = resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context)->headHtml;
 
     $profile = FrontendRenderProfile::query()->sole();
     /** @var list<array{handle: string, critical_eligible?: bool, loading_strategy?: string, slot?: string}> $assets */
@@ -59,7 +65,7 @@ it('converts a Capell manifest into a page URL scoped optimizer profile', functi
     expect($html)
         ->toContain('<link rel="stylesheet" href="http://localhost/build/resources/css/capell/frontend.css">')
         ->toContain('<link rel="stylesheet" href="http://localhost/vendor/capell/themes/static.css">')
-        ->toContain('requestIdleCallback')
+        ->toContain('critical-css-navigation.js')
         ->toContain('capell-theme-foundation')
         ->toContain('capell-frontend.js')
         ->not->toContain('capell-app/theme-foundation')
@@ -74,7 +80,7 @@ it('converts a Capell manifest into a page URL scoped optimizer profile', functi
         ->and($firstAsset['critical_eligible'])->toBeTrue()
         ->and($firstAsset['loading_strategy'])->toBe('deferred')
         ->and($firstAsset['slot'])->toBe('above_fold')
-        ->and($runtimeAsset['loading_strategy'])->toBe('idle');
+        ->and($runtimeAsset['loading_strategy'])->toBe('deferred');
 
     Bus::assertDispatched(GenerateCriticalCssJob::class);
 });
@@ -99,7 +105,7 @@ it('inlines generated critical css and defers the full Foundation stylesheet', f
 
     Storage::disk('local')->put('capell/frontend-optimizer/critical-css/foundation.css', '.hero { display: grid; }');
 
-    $html = resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context)->toHtml();
+    $html = resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context)->headHtml;
 
     expect($html)
         ->toContain('<style data-critical-css="' . $artifact->hash . '">body { margin: 0; }' . PHP_EOL . '.hero { display: grid; }</style>')
@@ -109,39 +115,19 @@ it('inlines generated critical css and defers the full Foundation stylesheet', f
         ->not->toContain('signed');
 });
 
-it('uses manifest optimizer hints for critical eligibility and javascript loading', function (): void {
+it('uses typed resource metadata for critical eligibility and javascript loading', function (): void {
     Storage::fake('local');
     Bus::fake();
     config()->set('capell-frontend.asset_build_tool', 'public');
     config()->set('queue.default', 'database');
 
     $context = optimizerRendererContext();
-    $manifest = new FrontendAssetManifestData(
-        css: [
-            new HintedFrontendAssetRequirementData(
-                handle: 'theme-liquid-glass:css',
-                kind: FrontendAssetRequirementData::KIND_CSS,
-                source: 'vendor/theme-liquid-glass/frontend.css',
-                criticalEligible: true,
-                frontendOptimizerLoadingStrategy: 'deferred',
-                packageName: 'capell-app/theme-liquid-glass',
-            ),
-        ],
-        js: [
-            new HintedFrontendAssetRequirementData(
-                handle: 'theme-liquid-glass:runtime',
-                kind: FrontendAssetRequirementData::KIND_JS,
-                source: 'vendor/theme-liquid-glass/runtime.js',
-                frontendOptimizerLoadingStrategy: 'idle',
-                packageName: 'capell-app/theme-liquid-glass',
-            ),
-        ],
-        inline: [],
-        preloads: [],
-        runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
-    );
+    $manifest = optimizerResourcePlan([
+        optimizerResolvedResource('theme-liquid-glass:css', 'capell-app/theme-liquid-glass', FrontendResourceKind::Style, 'http://localhost/vendor/theme-liquid-glass/frontend.css', criticalCssEligible: true),
+        optimizerResolvedResource('theme-liquid-glass:runtime', 'capell-app/theme-liquid-glass', FrontendResourceKind::ClassicScript, 'http://localhost/vendor/theme-liquid-glass/runtime.js'),
+    ]);
 
-    $html = resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context)->toHtml();
+    $html = resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context)->headHtml;
 
     $profile = FrontendRenderProfile::query()->sole();
     /** @var list<array{handle: string, critical_eligible?: bool, loading_strategy?: string, package_name?: string}> $assets */
@@ -155,9 +141,9 @@ it('uses manifest optimizer hints for critical eligibility and javascript loadin
         ->and($stylesheet['loading_strategy'] ?? null)->toBe('deferred')
         ->and($stylesheet['package_name'] ?? null)->toBe('capell-app/theme-liquid-glass')
         ->and($runtime)->toBeArray()
-        ->and($runtime['loading_strategy'] ?? null)->toBe('idle')
+        ->and($runtime['loading_strategy'] ?? null)->toBe('deferred')
         ->and($runtime['package_name'] ?? null)->toBe('capell-app/theme-liquid-glass')
-        ->and($html)->toContain('requestIdleCallback');
+        ->and($html)->toContain('critical-css-navigation.js');
 
     Bus::assertDispatched(GenerateCriticalCssJob::class);
 });
@@ -169,37 +155,15 @@ it('renders manifest preload resource hints through the optimizer profile', func
     config()->set('queue.default', 'database');
 
     $context = optimizerRendererContext();
-    $manifest = new FrontendAssetManifestData(
-        css: [
-            new FrontendAssetRequirementData(
-                handle: 'theme-foundation:css',
-                kind: FrontendAssetRequirementData::KIND_CSS,
-                source: 'resources/css/capell/frontend.css',
-                buildPath: 'build',
-            ),
+    $manifest = optimizerResourcePlan(
+        [optimizerResolvedResource('theme-foundation:css', 'capell-app/theme-foundation', FrontendResourceKind::Style, 'http://localhost/build/resources/css/capell/frontend.css', criticalCssEligible: true)],
+        [
+            new FrontendResourceHintData(FrontendResourceHintKind::Preload, 'http://localhost/vendor/fonts/inter.woff2', FrontendResourceHintAs::Font, 'font/woff2', CrossOrigin::Anonymous),
+            new FrontendResourceHintData(FrontendResourceHintKind::Preload, 'http://localhost/images/hero.webp', FrontendResourceHintAs::Image, fetchPriority: FetchPriority::High),
         ],
-        js: [],
-        inline: [],
-        preloads: [
-            new HintedFrontendAssetRequirementData(
-                handle: 'font:inter',
-                kind: FrontendAssetRequirementData::KIND_PRELOAD,
-                source: 'vendor/fonts/inter.woff2',
-                resourceAs: 'font',
-                resourceType: 'font/woff2',
-                crossorigin: 'anonymous',
-            ),
-            new HintedFrontendAssetRequirementData(
-                handle: 'hero:image',
-                kind: FrontendAssetRequirementData::KIND_PRELOAD,
-                source: 'images/hero.webp',
-                fetchpriority: 'high',
-            ),
-        ],
-        runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
     );
 
-    $html = resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context)->toHtml();
+    $html = resolve(CapellFrontendAssetManifestRenderer::class)->render($manifest, $context)->headHtml;
     $profile = FrontendRenderProfile::query()->sole();
 
     expect($profile->signature['resource_hints'])->toBe([
@@ -241,6 +205,60 @@ it('reuses the profile hash for equivalent layout and theme asset graphs', funct
         ->and(FrontendRenderProfile::query()->count())->toBe(1);
 });
 
+it('preserves inline head resources and body-end resources without duplication', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+
+    $plan = new FrontendResourcePlanData(
+        headResources: [
+            optimizerResolvedResource('theme-foundation:css', 'capell-app/theme-foundation', FrontendResourceKind::Style, 'http://localhost/theme.css', criticalCssEligible: true),
+            new ResolvedFrontendResourceData(
+                token: 'capell-app/test:inline',
+                handle: 'capell-app/test:inline',
+                package: 'capell-app/theme-foundation',
+                kind: FrontendResourceKind::InlineStyle,
+                url: null,
+                content: '.inline-safe { display: block; }',
+                placement: FrontendResourcePlacement::Head,
+                dependsOn: [],
+                criticalCssEligible: false,
+                executionMode: null,
+                defer: false,
+                async: false,
+            ),
+        ],
+        bodyEndResources: [
+            new ResolvedFrontendResourceData(
+                token: 'capell-app/test:body',
+                handle: 'capell-app/test:body',
+                package: 'capell-app/theme-foundation',
+                kind: FrontendResourceKind::ClassicScript,
+                url: 'http://localhost/body.js',
+                content: null,
+                placement: FrontendResourcePlacement::BodyEnd,
+                dependsOn: [],
+                criticalCssEligible: false,
+                executionMode: null,
+                defer: true,
+                async: false,
+            ),
+        ],
+        lazyActivationGraphs: [],
+        hints: [],
+        aliases: [],
+        diagnostics: [],
+        cspOrigins: [],
+        fingerprint: hash('sha256', 'preserve-plan'),
+    );
+
+    $rendered = resolve(CapellFrontendAssetManifestRenderer::class)->render($plan, optimizerRendererContext());
+
+    expect($rendered->headHtml)->toContain('.inline-safe { display: block; }')
+        ->not->toContain('body.js')
+        ->and($rendered->bodyEndHtml)->toContain('body.js')
+        ->and(substr_count($rendered->bodyEndHtml, 'body.js'))->toBe(1);
+});
+
 it('resolves page layout and site scope overrides from model metadata', function (): void {
     Storage::fake('local');
     Bus::fake();
@@ -267,7 +285,7 @@ it('resolves page layout and site scope overrides from model metadata', function
         ->and(data_get($profile->signature, 'context.url'))->toBe('http://localhost');
 });
 
-function optimizerRendererContext(): FrontendAssetContextData
+function optimizerRendererContext(): FrontendResourceContextData
 {
     $language = Language::factory()->create();
     $theme = Theme::factory()->create(['key' => 'default']);
@@ -275,7 +293,7 @@ function optimizerRendererContext(): FrontendAssetContextData
     $layout = Layout::factory()->site($site)->create(['key' => 'standard']);
     $page = Page::factory()->site($site)->layout($layout)->create();
 
-    return new FrontendAssetContextData(
+    return new FrontendResourceContextData(
         page: $page,
         site: $site,
         language: $language,
@@ -285,32 +303,43 @@ function optimizerRendererContext(): FrontendAssetContextData
     );
 }
 
-function optimizerRendererManifest(): FrontendAssetManifestData
+function optimizerRendererManifest(): FrontendResourcePlanData
 {
-    return new FrontendAssetManifestData(
-        css: [
-            new FrontendAssetRequirementData(
-                handle: 'theme-foundation:css',
-                kind: FrontendAssetRequirementData::KIND_CSS,
-                source: 'resources/css/capell/frontend.css',
-                buildPath: 'build',
-            ),
-            new FrontendAssetRequirementData(
-                handle: 'theme-meta:static',
-                kind: FrontendAssetRequirementData::KIND_CSS,
-                source: 'vendor/capell/themes/static.css',
-            ),
-        ],
-        js: [
-            new FrontendAssetRequirementData(
-                handle: 'theme-foundation:runtime',
-                kind: FrontendAssetRequirementData::KIND_JS,
-                source: 'resources/js/capell-frontend.js',
-                buildPath: 'vendor/capell-theme-foundation',
-            ),
-        ],
-        inline: [],
-        preloads: [],
-        runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
+    return optimizerResourcePlan([
+        optimizerResolvedResource('theme-foundation:css', 'capell-app/theme-foundation', FrontendResourceKind::Style, 'http://localhost/build/resources/css/capell/frontend.css', criticalCssEligible: true),
+        optimizerResolvedResource('theme-meta:static', 'capell-app/theme-foundation', FrontendResourceKind::Style, 'http://localhost/vendor/capell/themes/static.css'),
+        optimizerResolvedResource('theme-foundation:runtime', 'capell-app/theme-foundation', FrontendResourceKind::ClassicScript, 'http://localhost/vendor/capell-theme-foundation/resources/js/capell-frontend.js'),
+    ]);
+}
+
+/**
+ * @param  array<int, ResolvedFrontendResourceData>  $headResources
+ * @param  array<int, FrontendResourceHintData>  $hints
+ */
+function optimizerResourcePlan(array $headResources, array $hints = []): FrontendResourcePlanData
+{
+    return new FrontendResourcePlanData($headResources, [], [], $hints, [], [], [], hash('sha256', serialize([$headResources, $hints])));
+}
+
+function optimizerResolvedResource(
+    string $handle,
+    string $package,
+    FrontendResourceKind $kind,
+    string $url,
+    bool $criticalCssEligible = false,
+): ResolvedFrontendResourceData {
+    return new ResolvedFrontendResourceData(
+        token: $handle,
+        handle: $handle,
+        package: $package,
+        kind: $kind,
+        url: $url,
+        content: null,
+        placement: FrontendResourcePlacement::Head,
+        dependsOn: [],
+        criticalCssEligible: $criticalCssEligible,
+        executionMode: null,
+        defer: $kind->isScript(),
+        async: false,
     );
 }

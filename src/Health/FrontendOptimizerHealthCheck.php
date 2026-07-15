@@ -6,7 +6,7 @@ namespace Capell\FrontendOptimizer\Health;
 
 use Capell\Core\Contracts\Extensions\ChecksExtensionHealth;
 use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
-use Capell\Frontend\Contracts\FrontendAssetManifestRenderer;
+use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\CapellFrontendAssetManifestRenderer;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Closure;
@@ -141,19 +141,19 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
 
     public function optimizerRendererIsBound(): bool
     {
-        if (! app()->bound(FrontendAssetManifestRenderer::class)) {
+        if (! app()->bound(FrontendResourcePlanRenderer::class)) {
             return false;
         }
 
-        if (app()->resolved(FrontendAssetManifestRenderer::class)) {
+        if (app()->resolved(FrontendResourcePlanRenderer::class)) {
             try {
-                return resolve(FrontendAssetManifestRenderer::class) instanceof CapellFrontendAssetManifestRenderer;
+                return resolve(FrontendResourcePlanRenderer::class) instanceof CapellFrontendAssetManifestRenderer;
             } catch (Throwable) {
                 return false;
             }
         }
 
-        $binding = app()->getBindings()[FrontendAssetManifestRenderer::class] ?? null;
+        $binding = app()->getBindings()[FrontendResourcePlanRenderer::class] ?? null;
 
         if (! is_array($binding)) {
             return false;

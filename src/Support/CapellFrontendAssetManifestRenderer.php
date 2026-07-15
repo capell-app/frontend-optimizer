@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Support;
 
-use Capell\Core\Enums\PresentationLoadingStrategy;
-use Capell\Frontend\Contracts\FrontendAssetManifestRenderer;
-use Capell\Frontend\Data\FrontendAssetContextData;
-use Capell\Frontend\Data\FrontendAssetManifestData;
-use Capell\Frontend\Data\FrontendAssetRequirementData;
-use Capell\Frontend\Support\Assets\DefaultFrontendAssetManifestRenderer;
+use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
+use Capell\Frontend\Data\Assets\FrontendResourceHintData as CoreFrontendResourceHintData;
+use Capell\Frontend\Data\Assets\FrontendResourcePlanData;
+use Capell\Frontend\Data\Assets\RenderedFrontendResourcesData;
+use Capell\Frontend\Data\Assets\ResolvedFrontendResourceData;
+use Capell\Frontend\Data\FrontendResourceContextData;
+use Capell\Frontend\Enums\FrontendResourceKind;
+use Capell\Frontend\Support\Assets\DefaultFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Actions\PrepareRenderProfileAction;
 use Capell\FrontendOptimizer\Actions\RenderProfileAssetsAction;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssCoverageAction;
@@ -20,28 +22,20 @@ use Capell\FrontendOptimizer\Enums\AssetSlot;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Foundation\Vite;
 use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Arr;
-use Illuminate\Support\HtmlString;
-use Illuminate\Support\Str;
 use Throwable;
 
-final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifestRenderer
+final class CapellFrontendAssetManifestRenderer implements FrontendResourcePlanRenderer
 {
     public function __construct(
-        private readonly DefaultFrontendAssetManifestRenderer $fallbackRenderer,
+        private readonly DefaultFrontendResourcePlanRenderer $fallbackRenderer,
         private readonly CriticalCssSettings $criticalCssSettings,
         private readonly UrlGenerator $url,
-        private readonly Vite $vite,
     ) {}
 
-    public function render(FrontendAssetManifestData $manifest, ?FrontendAssetContextData $context = null): HtmlString
+    public function render(FrontendResourcePlanData $plan, FrontendResourceContextData $context): RenderedFrontendResourcesData
     {
-        if (! $context instanceof FrontendAssetContextData) {
-            return $this->fallbackRenderer->render($manifest, $context);
-        }
-
         try {
             $scope = ResolveOptimizationScopeAction::run(
                 layoutScope: $this->modelScope($context->layout),
@@ -56,20 +50,30 @@ final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifest
             $profile = PrepareRenderProfileAction::run(
                 scope: $scope,
                 context: $profileContext,
-                assetSets: [$this->assetSet($manifest)],
+                assetSets: [$this->assetSet($plan)],
                 url: $url,
-                resourceHints: $this->resourceHints($manifest),
+                resourceHints: $this->resourceHints($plan),
                 label: $this->profileLabel($context),
                 criticalCssUrls: $coverage->urls,
             );
 
-            return RenderProfileAssetsAction::run($profile);
+            $fallback = $this->fallbackRenderer->render($plan, $context);
+            $inlineHead = $this->fallbackRenderer->render($this->inlineHeadPlan($plan), $context)->headHtml;
+
+            return new RenderedFrontendResourcesData(
+                headHtml: implode(PHP_EOL, array_filter([
+                    RenderProfileAssetsAction::run($profile)->toHtml(),
+                    $inlineHead,
+                ])),
+                bodyEndHtml: $fallback->bodyEndHtml,
+                lazyRuntimePayload: $fallback->lazyRuntimePayload,
+            );
         } catch (Throwable) {
-            return $this->fallbackRenderer->render($manifest, $context);
+            return $this->fallbackRenderer->render($plan, $context);
         }
     }
 
-    private function assetSet(FrontendAssetManifestData $manifest): FrontendAssetSet
+    private function assetSet(FrontendResourcePlanData $plan): FrontendAssetSet
     {
         $assetSet = FrontendAssetSet::make();
 
@@ -80,216 +84,77 @@ final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifest
             packageName: FrontendOptimizerServiceProvider::$packageName,
         );
 
-        foreach ($manifest->css as $assetRequirement) {
-            if (! $assetRequirement instanceof FrontendAssetRequirementData) {
+        foreach ($plan->headResources as $resource) {
+            if (! $resource instanceof ResolvedFrontendResourceData || ! is_string($resource->url)) {
                 continue;
             }
 
-            $isCriticalEligible = $this->isCriticalEligible($assetRequirement);
-
-            $assetSet->css(
-                handle: $assetRequirement->handle,
-                path: $this->assetUrl($assetRequirement),
-                loadingStrategy: $this->cssLoadingStrategy($assetRequirement, $isCriticalEligible),
-                slot: $isCriticalEligible ? AssetSlot::AboveFold : AssetSlot::Base,
-                criticalEligible: $isCriticalEligible,
-                packageName: $this->packageName($assetRequirement),
-            );
-        }
-
-        foreach ($manifest->js as $assetRequirement) {
-            if (! $assetRequirement instanceof FrontendAssetRequirementData) {
-                continue;
+            if ($resource->kind === FrontendResourceKind::Style) {
+                $assetSet->css(
+                    handle: $resource->handle,
+                    path: $resource->url,
+                    loadingStrategy: $resource->criticalCssEligible ? AssetLoadingStrategy::Deferred : AssetLoadingStrategy::Blocking,
+                    slot: $resource->criticalCssEligible ? AssetSlot::AboveFold : AssetSlot::Base,
+                    criticalEligible: $resource->criticalCssEligible,
+                    packageName: $resource->package,
+                );
+            } elseif (in_array($resource->kind, [FrontendResourceKind::ModuleScript, FrontendResourceKind::ClassicScript], true)) {
+                $assetSet->js(
+                    handle: $resource->handle,
+                    path: $resource->url,
+                    loadingStrategy: $resource->async ? AssetLoadingStrategy::Lazy : AssetLoadingStrategy::Deferred,
+                    packageName: $resource->package,
+                );
             }
-
-            $assetSet->js(
-                handle: $assetRequirement->handle,
-                path: $this->assetUrl($assetRequirement),
-                loadingStrategy: $this->jsLoadingStrategy($assetRequirement),
-                packageName: $this->packageName($assetRequirement),
-            );
         }
 
         return $assetSet;
     }
 
-    private function isCriticalEligible(FrontendAssetRequirementData $assetRequirement): bool
+    private function inlineHeadPlan(FrontendResourcePlanData $plan): FrontendResourcePlanData
     {
-        $hint = $this->booleanHint($assetRequirement, ['criticalEligible', 'critical_eligible', 'frontendOptimizerCriticalEligible']);
-
-        if ($hint !== null) {
-            return $hint;
-        }
-
-        $handles = config('capell-frontend-optimizer.critical_eligible_handles', ['theme-foundation:css']);
-
-        return is_array($handles) && in_array($assetRequirement->handle, $handles, true);
-    }
-
-    private function cssLoadingStrategy(FrontendAssetRequirementData $assetRequirement, bool $isCriticalEligible): AssetLoadingStrategy
-    {
-        $hint = $this->loadingStrategyHint($assetRequirement, ['frontendOptimizerLoadingStrategy', 'optimizerLoadingStrategy', 'loading_strategy']);
-
-        if ($hint instanceof AssetLoadingStrategy) {
-            return $hint;
-        }
-
-        if ($assetRequirement->loadingStrategy === PresentationLoadingStrategy::Idle) {
-            return AssetLoadingStrategy::Idle;
-        }
-
-        if ($assetRequirement->loadingStrategy === PresentationLoadingStrategy::Visible) {
-            return AssetLoadingStrategy::Lazy;
-        }
-
-        return $isCriticalEligible ? AssetLoadingStrategy::Deferred : AssetLoadingStrategy::Blocking;
-    }
-
-    private function jsLoadingStrategy(FrontendAssetRequirementData $assetRequirement): AssetLoadingStrategy
-    {
-        $hint = $this->loadingStrategyHint($assetRequirement, ['frontendOptimizerLoadingStrategy', 'optimizerLoadingStrategy', 'loading_strategy']);
-
-        if ($hint instanceof AssetLoadingStrategy) {
-            return $hint;
-        }
-
-        if ($assetRequirement->loadingStrategy === PresentationLoadingStrategy::Idle) {
-            return AssetLoadingStrategy::Idle;
-        }
-
-        if ($assetRequirement->loadingStrategy === PresentationLoadingStrategy::Interaction) {
-            return AssetLoadingStrategy::Interaction;
-        }
-
-        if ($assetRequirement->loadingStrategy === PresentationLoadingStrategy::Visible || $assetRequirement->async) {
-            return AssetLoadingStrategy::Lazy;
-        }
-
-        if ($assetRequirement->handle === 'theme-foundation:runtime') {
-            return AssetLoadingStrategy::Idle;
-        }
-
-        return AssetLoadingStrategy::Deferred;
-    }
-
-    private function assetUrl(FrontendAssetRequirementData $assetRequirement): string
-    {
-        if ($assetRequirement->isBuildAsset() && config('capell-frontend.asset_build_tool') === 'vite') {
-            try {
-                return $this->vite->asset($assetRequirement->source, $assetRequirement->buildPath);
-            } catch (Throwable) {
-                // Build manifests may be absent before assets are published; fall back to the public path.
-            }
-        }
-
-        $path = trim(($assetRequirement->buildPath !== null ? trim($assetRequirement->buildPath, '/') . '/' : '') . ltrim($assetRequirement->source, '/'), '/');
-
-        return asset($path);
-    }
-
-    private function packageName(FrontendAssetRequirementData $assetRequirement): ?string
-    {
-        $hint = $this->stringHint($assetRequirement, ['packageName', 'package_name', 'composerPackage']);
-
-        if ($hint !== null) {
-            return $hint;
-        }
-
-        if (Str::startsWith($assetRequirement->handle, 'theme-foundation:')) {
-            return 'capell-app/theme-foundation';
-        }
-
-        return null;
+        return new FrontendResourcePlanData(
+            headResources: array_values(array_filter(
+                $plan->headResources,
+                static fn (ResolvedFrontendResourceData $resource): bool => $resource->url === null,
+            )),
+            bodyEndResources: [],
+            lazyActivationGraphs: [],
+            hints: [],
+            aliases: [],
+            diagnostics: [],
+            cspOrigins: [],
+            fingerprint: $plan->fingerprint,
+        );
     }
 
     /**
      * @return array<int, FrontendResourceHintData>
      */
-    private function resourceHints(FrontendAssetManifestData $manifest): array
+    private function resourceHints(FrontendResourcePlanData $plan): array
     {
         $hints = [];
 
-        foreach ($manifest->preloads as $assetRequirement) {
-            if (! $assetRequirement instanceof FrontendAssetRequirementData) {
+        foreach ($plan->hints as $hint) {
+            if (! $hint instanceof CoreFrontendResourceHintData) {
                 continue;
             }
 
             $hints[] = new FrontendResourceHintData(
-                rel: $assetRequirement->kind === FrontendAssetRequirementData::KIND_MODULEPRELOAD ? 'modulepreload' : 'preload',
-                href: $this->assetUrl($assetRequirement),
-                as: $this->stringHint($assetRequirement, ['resourceAs', 'as']) ?? $this->preloadAs($assetRequirement),
-                type: $this->stringHint($assetRequirement, ['resourceType', 'type']),
-                crossorigin: $this->stringHint($assetRequirement, ['crossorigin', 'crossOrigin']),
-                fetchpriority: $this->stringHint($assetRequirement, ['fetchpriority', 'fetchPriority']),
+                rel: $hint->kind->value,
+                href: $hint->href,
+                as: $hint->as?->value,
+                type: $hint->mimeType,
+                crossorigin: $hint->crossOrigin?->value,
+                fetchpriority: $hint->fetchPriority?->value,
             );
         }
 
         return $hints;
     }
 
-    private function preloadAs(FrontendAssetRequirementData $assetRequirement): ?string
-    {
-        if ($assetRequirement->kind === FrontendAssetRequirementData::KIND_MODULEPRELOAD) {
-            return null;
-        }
-
-        if ($assetRequirement->isCss()) {
-            return 'style';
-        }
-
-        if ($assetRequirement->isJavaScript()) {
-            return 'script';
-        }
-
-        return match (strtolower(pathinfo(parse_url($assetRequirement->source, PHP_URL_PATH) ?: $assetRequirement->source, PATHINFO_EXTENSION))) {
-            'avif', 'gif', 'jpg', 'jpeg', 'png', 'webp' => 'image',
-            'otf', 'ttf', 'woff', 'woff2' => 'font',
-            default => null,
-        };
-    }
-
-    /** @param array<int, string> $keys */
-    private function loadingStrategyHint(FrontendAssetRequirementData $assetRequirement, array $keys): ?AssetLoadingStrategy
-    {
-        $value = $this->propertyHint($assetRequirement, $keys);
-
-        if ($value instanceof AssetLoadingStrategy) {
-            return $value;
-        }
-
-        return is_string($value) ? AssetLoadingStrategy::tryFrom($value) : null;
-    }
-
-    /** @param array<int, string> $keys */
-    private function booleanHint(FrontendAssetRequirementData $assetRequirement, array $keys): ?bool
-    {
-        $value = $this->propertyHint($assetRequirement, $keys);
-
-        return is_bool($value) ? $value : null;
-    }
-
-    /** @param array<int, string> $keys */
-    private function stringHint(FrontendAssetRequirementData $assetRequirement, array $keys): ?string
-    {
-        $value = $this->propertyHint($assetRequirement, $keys);
-
-        return is_string($value) && $value !== '' ? $value : null;
-    }
-
-    /** @param array<int, string> $keys */
-    private function propertyHint(FrontendAssetRequirementData $assetRequirement, array $keys): mixed
-    {
-        foreach ($keys as $key) {
-            if (property_exists($assetRequirement, $key)) {
-                return $assetRequirement->{$key};
-            }
-        }
-
-        return null;
-    }
-
     /** @return array<string, mixed> */
-    private function profileContext(FrontendAssetContextData $context, OptimizationScope $scope, string $url): array
+    private function profileContext(FrontendResourceContextData $context, OptimizationScope $scope, string $url): array
     {
         $profileContext = [
             'site' => [
@@ -339,7 +204,7 @@ final class CapellFrontendAssetManifestRenderer implements FrontendAssetManifest
         return is_string($scope) ? OptimizationScope::tryFrom($scope) : null;
     }
 
-    private function profileLabel(FrontendAssetContextData $context): ?string
+    private function profileLabel(FrontendResourceContextData $context): ?string
     {
         $layoutKey = $context->layout?->key;
         $themeKey = $context->theme?->key;

@@ -7,7 +7,7 @@ namespace Capell\FrontendOptimizer\Actions;
 use Capell\Core\Models\Layout;
 use Capell\Core\Models\Page;
 use Capell\Core\Models\PageUrl;
-use Capell\Frontend\Data\FrontendAssetContextData;
+use Capell\Frontend\Data\FrontendResourceContextData;
 use Capell\FrontendOptimizer\Data\CriticalCssCoverageData;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Carbon\CarbonInterface;
@@ -16,13 +16,13 @@ use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
 
-/** @method static CriticalCssCoverageData run(FrontendAssetContextData $context, OptimizationScope $scope, string $currentUrl) */
+/** @method static CriticalCssCoverageData run(FrontendResourceContextData $context, OptimizationScope $scope, string $currentUrl) */
 final class ResolveCriticalCssCoverageAction
 {
     use AsAction;
 
     public function handle(
-        FrontendAssetContextData $context,
+        FrontendResourceContextData $context,
         OptimizationScope $scope,
         string $currentUrl,
     ): CriticalCssCoverageData {

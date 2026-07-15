@@ -8,10 +8,12 @@ use Capell\Core\Models\Page;
 use Capell\Core\Models\PageUrl;
 use Capell\Core\Models\Site;
 use Capell\Core\Models\Theme;
-use Capell\Frontend\Data\FrontendAssetManifestData;
-use Capell\Frontend\Data\FrontendAssetRequirementData;
+use Capell\Frontend\Data\Assets\FrontendResourcePlanData;
+use Capell\Frontend\Data\Assets\ResolvedFrontendResourceData;
 use Capell\Frontend\Data\FrontendContext;
 use Capell\Frontend\Data\FrontendRuntimeManifestData;
+use Capell\Frontend\Enums\FrontendResourceKind;
+use Capell\Frontend\Enums\FrontendResourcePlacement;
 use Capell\Frontend\Enums\RenderingStrategyEnum;
 use Capell\Frontend\Facades\Frontend;
 use Capell\Frontend\Support\CapellFrontendContext;
@@ -59,7 +61,7 @@ it('keeps optimized public head output safe for anonymous and non-admin visitors
         ->toContain('data-critical-css')
         ->toContain('/vendor/capell-frontend-optimizer/critical-css-navigation.js')
         ->toContain('theme.css')
-        ->toContain('requestIdleCallback')
+        ->toContain('critical-css-navigation.js')
         ->not->toContain($profile->hash)
         ->not->toContain('frontend_render_profiles')
         ->not->toContain('profile_hash')
@@ -78,32 +80,26 @@ it('keeps optimized public head output safe for anonymous and non-admin visitors
     'signed in non-admin visitor' => [true],
 ]);
 
-function frontendOptimizerPublicHeadAssetManifest(FrontendRuntimeManifestData $runtimeManifest): FrontendAssetManifestData
+function frontendOptimizerPublicHeadAssetManifest(FrontendRuntimeManifestData $runtimeManifest): FrontendResourcePlanData
 {
-    return new FrontendAssetManifestData(
-        css: [
-            new FrontendAssetRequirementData(
-                handle: 'theme-foundation:css',
-                kind: FrontendAssetRequirementData::KIND_CSS,
-                source: 'theme.css',
-            ),
+    return new FrontendResourcePlanData(
+        headResources: [
+            frontendOptimizerPublicResource('theme-foundation:css', FrontendResourceKind::Style, 'http://localhost/theme.css', true),
+            frontendOptimizerPublicResource('theme-foundation:runtime', FrontendResourceKind::ClassicScript, 'http://localhost/runtime.js'),
         ],
-        js: [
-            new FrontendAssetRequirementData(
-                handle: 'theme-foundation:runtime',
-                kind: FrontendAssetRequirementData::KIND_JS,
-                source: 'runtime.js',
-            ),
-        ],
-        inline: [],
-        preloads: [],
-        runtime: $runtimeManifest,
+        bodyEndResources: [],
+        lazyActivationGraphs: [],
+        hints: [],
+        aliases: [],
+        diagnostics: [],
+        cspOrigins: [],
+        fingerprint: hash('sha256', $runtimeManifest->renderingStrategy->value),
     );
 }
 
 function frontendOptimizerSetPublicHeadContext(
     FrontendRuntimeManifestData $runtimeManifest,
-    FrontendAssetManifestData $assetManifest,
+    FrontendResourcePlanData $assetManifest,
 ): void {
     $language = Language::factory()->createOne();
     $theme = Theme::factory()->create(['key' => 'default']);
@@ -137,10 +133,32 @@ function frontendOptimizerSetPublicHeadContext(
         layout: $layout,
         theme: $theme,
         params: [
-            'assetManifest' => $assetManifest,
+            'resourcePlan' => $assetManifest,
             'runtimeManifest' => $runtimeManifest,
         ],
         slug: null,
     )));
     Frontend::clearResolvedInstance(CapellFrontendContext::class);
+}
+
+function frontendOptimizerPublicResource(
+    string $handle,
+    FrontendResourceKind $kind,
+    string $url,
+    bool $criticalCssEligible = false,
+): ResolvedFrontendResourceData {
+    return new ResolvedFrontendResourceData(
+        token: $handle,
+        handle: $handle,
+        package: 'capell-app/theme-foundation',
+        kind: $kind,
+        url: $url,
+        content: null,
+        placement: FrontendResourcePlacement::Head,
+        dependsOn: [],
+        criticalCssEligible: $criticalCssEligible,
+        executionMode: null,
+        defer: $kind->isScript(),
+        async: false,
+    );
 }

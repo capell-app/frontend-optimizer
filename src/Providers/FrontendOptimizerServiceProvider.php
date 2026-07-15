@@ -13,7 +13,7 @@ use Capell\Admin\Enums\ConfiguratorTypeEnum;
 use Capell\Admin\Facades\CapellAdmin;
 use Capell\Core\Facades\CapellCore;
 use Capell\Core\Support\Packages\AbstractPackageServiceProvider;
-use Capell\Frontend\Contracts\FrontendAssetManifestRenderer;
+use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\Frontend\Events\FrontendContextResolved;
 use Capell\Frontend\Support\Cache\CacheInvalidationRegistry;
 use Capell\FrontendOptimizer\Actions\RenderProfileAssetsAction;
@@ -79,7 +79,7 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
                 return;
             }
 
-            $this->app->singleton(FrontendAssetManifestRenderer::class, CapellFrontendAssetManifestRenderer::class);
+            $this->app->singleton(FrontendResourcePlanRenderer::class, CapellFrontendAssetManifestRenderer::class);
             $this->registerSettings();
             $this->registerAdminSurface();
             $this->registerCacheInvalidationDependencies();
