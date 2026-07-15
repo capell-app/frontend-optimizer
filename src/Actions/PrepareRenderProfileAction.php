@@ -12,9 +12,9 @@ use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
+use DateTimeInterface;
 use Illuminate\Contracts\Filesystem\Factory;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Carbon;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
 
@@ -149,7 +149,7 @@ class PrepareRenderProfileAction
         $artifact->renderProfiles()->update(['status' => OptimizationStatus::Failed->value]);
     }
 
-    private function claimCutoff(): Carbon
+    private function claimCutoff(): DateTimeInterface
     {
         $timeout = max(1, (int) config('capell-frontend-optimizer.generation_claim_timeout_seconds', 900));
 
