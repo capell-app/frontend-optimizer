@@ -44,6 +44,8 @@ it('requires complete non-empty captures and permits only validated asset origin
         ->toContain('produced no CSS rules')
         ->toContain('assetOrigins.map')
         ->toContain('allowedOrigins.has')
+        ->toContain('const privateRequestUrl = new URL(target.request_url ?? target.url)')
+        ->toContain('const extraHTTPHeaders =')
         ->toContain('privateRequestUrl.origin !== targetUrl.origin')
         ->toContain('...route.request().headers()')
         ->toContain('...extraHTTPHeaders')

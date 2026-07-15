@@ -120,8 +120,23 @@ const navigate = async (page, targetUrl) => {
 }
 const capture = async ({ target }) => {
     const targetUrl = new URL(target.url)
+    const privateRequestUrl = new URL(target.request_url ?? target.url)
+    const extraHTTPHeaders =
+        target.headers &&
+        typeof target.headers === 'object' &&
+        !Array.isArray(target.headers)
+            ? Object.fromEntries(
+                  Object.entries(target.headers).filter(
+                      ([header, value]) =>
+                          typeof header === 'string' &&
+                          header.length > 0 &&
+                          typeof value === 'string',
+                  ),
+              )
+            : {}
     const page = await browser.newPage({
         colorScheme: colorSchemes[0],
+        extraHTTPHeaders,
         ignoreHTTPSErrors: payload.ignore_https_errors === true,
         viewport: viewports[0],
     })
