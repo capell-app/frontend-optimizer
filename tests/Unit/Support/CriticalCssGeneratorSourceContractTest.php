@@ -49,6 +49,7 @@ it('requires complete non-empty captures and permits only validated asset origin
         ->toContain('...extraHTTPHeaders')
         ->toContain('host: target.host')
         ->toContain('route.fulfill({ response })')
+        ->toContain("page.unrouteAll({ behavior: 'wait' })")
         ->not->toContain('[401, 403, 404, 410].includes');
 });
 

@@ -776,6 +776,7 @@ const capture = async ({ target }) => {
         }
     }
 
+    await page.unrouteAll({ behavior: 'wait' })
     await page.close()
 
     criticalRuleOccurrences.push(...targetRules.values())
