@@ -12,7 +12,10 @@ use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Storage;
 
 function frontendOptimizerManifestPath(FrontendRenderProfile $profile): string
@@ -48,6 +51,30 @@ it('prepares a render profile and dispatches critical css generation when missin
             && ! str_contains(serialize($job), 'https://example.test/landing'),
     );
     expect($profile->status)->toBe(OptimizationStatus::Queued->value);
+});
+
+it('prepares a render profile when the application uses immutable dates', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+    Date::use(CarbonImmutable::class);
+
+    try {
+        $profile = PrepareRenderProfileAction::run(
+            scope: OptimizationScope::Layout,
+            context: ['layout' => 'landing'],
+            assetSets: [
+                FrontendAssetSet::make()
+                    ->css('hero', '/build/hero.css', AssetLoadingStrategy::Critical, criticalEligible: true),
+            ],
+            url: 'https://example.test/landing',
+        );
+
+        expect($profile->status)->toBe(OptimizationStatus::Queued->value);
+        Bus::assertDispatched(GenerateCriticalCssJob::class);
+    } finally {
+        Date::use(Carbon::class);
+    }
 });
 
 it('does not dispatch duplicate critical css jobs while a profile is already queued', function (): void {
