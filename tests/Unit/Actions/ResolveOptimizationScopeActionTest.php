@@ -16,8 +16,8 @@ it('resolves optimization scope from page then layout then site then config defa
         ->and(ResolveOptimizationScopeAction::run())->toBe(OptimizationScope::RenderProfile);
 });
 
-it('falls back to site scope when configured scope is invalid', function (): void {
+it('falls back to page URL scope when configured scope is invalid', function (): void {
     config()->set('capell-frontend-optimizer.scope', 'invalid');
 
-    expect(ResolveOptimizationScopeAction::run())->toBe(OptimizationScope::Site);
+    expect(ResolveOptimizationScopeAction::run())->toBe(OptimizationScope::PageUrl);
 });

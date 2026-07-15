@@ -62,8 +62,12 @@
         {
             "type": "console-command",
             "class": "Capell\\FrontendOptimizer\\Manifest\\FrontendOptimizerConsoleCommandsContribution",
-            "commands": ["capell:frontend-optimizer:prune-profiles"],
+            "commands": [
+                "capell:frontend-optimizer:generate-critical-css",
+                "capell:frontend-optimizer:prune-profiles"
+            ],
             "commandClasses": [
+                "Capell\\FrontendOptimizer\\Console\\Commands\\GenerateCriticalCssArtifactsCommand",
                 "Capell\\FrontendOptimizer\\Console\\Commands\\PruneRenderProfilesCommand"
             ]
         },
@@ -99,7 +103,8 @@
         "setup": null,
         "demo": null,
         "doctor": null,
-        "prune": "capell:frontend-optimizer:prune-profiles"
+        "prune": "capell:frontend-optimizer:prune-profiles",
+        "generateCriticalCss": "capell:frontend-optimizer:generate-critical-css"
     },
     "settings": [
         "Capell\\FrontendOptimizer\\Settings\\FrontendOptimizerSettings"

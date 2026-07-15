@@ -1,0 +1,71 @@
+<?php
+
+declare(strict_types=1);
+
+it('retries transient rate-limit and server responses', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    expect($source)
+        ->toContain('status === 429')
+        ->toContain('status >= 500')
+        ->toContain('attempt === maximumAttempts');
+});
+
+it('preserves responsive container query wrappers', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    expect($source)
+        ->toContain("typeof CSSPropertyRule !== 'undefined'")
+        ->toContain('rule instanceof CSSPropertyRule')
+        ->toContain("rule.css.trimStart().startsWith('@property ')")
+        ->toContain('referencedCustomProperties.has(propertyMatch[1])')
+        ->toContain("rule.selectorText.includes('.no-js')")
+        ->toContain('rule instanceof CSSContainerRule')
+        ->toContain('rule.conditionText')
+        ->toContain('@container ${rule.conditionText}')
+        ->not->toContain('rule.containerName');
+});
+
+it('activates the full eligible stylesheet before replacing an existing artifact', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    expect($source)
+        ->toContain("'link[rel=\"stylesheet\"]'")
+        ->toContain("link.media = 'all'")
+        ->toContain("'style[data-critical-css]'")
+        ->toContain('style.remove()');
+});
+
+it('requires complete non-empty captures and permits only validated asset origins', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    expect($source)
+        ->toContain('successfulCaptures !== targets.length')
+        ->toContain('produced no CSS rules')
+        ->toContain('assetOrigins.map')
+        ->toContain('allowedOrigins.has')
+        ->not->toContain('[401, 403, 404, 410].includes');
+});
+
+it('uses rendered geometry instead of selector-name shortcuts for fold detection', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+    $normalizedSource = preg_replace('/\s+/', ' ', $source);
+
+    expect($normalizedSource)
+        ->toContain("window.getComputedStyle(element).display !== 'contents'")
+        ->toContain('splitSelectorList(selectorText)')
+        ->toContain("? '*'")
+        ->toContain('.replace(/::[a-z-]+')
+        ->toContain('document.querySelectorAll(normalizedQuery)')
+        ->not->toContain('/(contents|hidden|invisible|translate|fixed|absolute)/');
+});
+
+it('preserves active hide rules for rendered nodes to prevent layout flashes', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+    $normalizedSource = preg_replace('/\s+/', ' ', $source);
+
+    expect($normalizedSource)
+        ->toContain('const selectorMatchesDocument = (selectorText) =>')
+        ->toContain("['none', 'hidden'].includes( rule.style.display")
+        ->toContain("rule.style.visibility === 'hidden'");
+});

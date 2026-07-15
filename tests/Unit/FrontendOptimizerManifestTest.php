@@ -6,6 +6,7 @@ use Capell\Core\Contracts\Extensions\ChecksExtensionHealth;
 use Capell\Core\Contracts\Extensions\ExtensionContribution;
 use Capell\Core\Contracts\Extensions\RegistersExtensionSetting;
 use Capell\Core\Contracts\Extensions\RunsScheduledExtensionJob;
+use Capell\FrontendOptimizer\Console\Commands\GenerateCriticalCssArtifactsCommand;
 use Capell\FrontendOptimizer\Console\Commands\PruneRenderProfilesCommand;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExtender;
@@ -147,8 +148,12 @@ it('declares shipped admin configurator and operational contribution metadata', 
         ->and($contributes)->toContain([
             'type' => 'console-command',
             'class' => FrontendOptimizerConsoleCommandsContribution::class,
-            'commands' => ['capell:frontend-optimizer:prune-profiles'],
+            'commands' => [
+                'capell:frontend-optimizer:generate-critical-css',
+                'capell:frontend-optimizer:prune-profiles',
+            ],
             'commandClasses' => [
+                GenerateCriticalCssArtifactsCommand::class,
                 PruneRenderProfilesCommand::class,
             ],
         ])

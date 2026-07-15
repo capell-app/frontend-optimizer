@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Capell\Frontend\Contracts\FrontendOutputCacheInvalidator;
 use Capell\FrontendOptimizer\Actions\GenerateCriticalCssAction;
 use Capell\FrontendOptimizer\Actions\InvalidateGeneratedCriticalCssCacheAction;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
@@ -93,6 +94,40 @@ it('records critical css generation runs for successful and failed profile updat
         ->and($cacheInvalidator->invalidatedArtifactHashes)->toBe(['profile-success']);
 });
 
+it('invalidates cached frontend output after successful generation', function (): void {
+    $invalidator = new class implements FrontendOutputCacheInvalidator
+    {
+        public int $invalidations = 0;
+
+        public function invalidateAll(): void
+        {
+            $this->invalidations++;
+        }
+    };
+    app()->instance(FrontendOutputCacheInvalidator::class, $invalidator);
+
+    $artifact = criticalCssArtifact('profile-output-cache');
+    $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
+        'hash' => 'profile-output-cache',
+        'scope' => OptimizationScope::Layout->value,
+        'label' => 'Cached landing page',
+        'signature' => ['assets' => []],
+        'status' => OptimizationStatus::Pending->value,
+    ]);
+    $generator = new class implements CriticalCssGenerator
+    {
+        public function generate(FrontendCriticalCssArtifact $artifact): string
+        {
+            return 'capell/frontend-optimizer/critical-css/' . $artifact->hash . '.css';
+        }
+    };
+
+    (new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction))->handle($artifact, $profile);
+
+    expect($invalidator->invalidations)->toBe(1);
+});
+
 it('redacts browser failure URLs and credentials before persisting a run message', function (): void {
     $artifact = criticalCssArtifact('profile-redacted-failure');
     $profile = FrontendRenderProfile::query()->create([
@@ -159,11 +194,54 @@ it('does not rerun a critical css job for a profile that already has generated c
     expect($profile->runs()->count())->toBe(0);
 });
 
+it('does not regenerate an artifact completed while another generator waited for its lock', function (): void {
+    Storage::fake('local');
+    $path = 'capell/frontend-optimizer/critical-css/profile-converged.css';
+    Storage::disk('local')->put($path, 'body{color:#111}');
+
+    $artifact = criticalCssArtifact('profile-converged');
+    $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
+        'hash' => 'profile-converged',
+        'scope' => OptimizationScope::Layout->value,
+        'signature' => ['assets' => []],
+        'status' => OptimizationStatus::Pending->value,
+    ]);
+    $artifact->forceFill([
+        'critical_css_path' => $path,
+        'status' => OptimizationStatus::Generated->value,
+    ])->save();
+    $generator = new class implements CriticalCssGenerator
+    {
+        public function generate(FrontendCriticalCssArtifact $artifact): string
+        {
+            unset($artifact);
+
+            throw new RuntimeException('Generator should not run.');
+        }
+    };
+
+    $result = (new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction))
+        ->handle($artifact, $profile);
+
+    expect($result)->toBe($path)
+        ->and($profile->runs()->count())->toBe(0);
+});
+
 it('serializes critical css jobs by artifact', function (): void {
     $middleware = (new GenerateCriticalCssJob(42, 84))->middleware();
 
     expect($middleware)->toHaveCount(1)
         ->and($middleware[0])->toBeInstanceOf(WithoutOverlapping::class);
+});
+
+it('bounds an abandoned generation lock to the configured browser timeout', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/src/Actions/GenerateCriticalCssAction.php');
+
+    expect($source)
+        ->toContain("config('capell-frontend-optimizer.playwright.timeout', 120) + 30")
+        ->toContain('->block($lockSeconds')
+        ->not->toContain('->block(900');
 });
 
 it('redacts provider failures before encrypted persistence and queue serialization', function (): void {

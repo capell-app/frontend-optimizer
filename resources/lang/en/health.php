@@ -31,6 +31,6 @@ return [
         'failed' => 'The public asset manifest renderer is not bound to the Frontend Optimizer; pages render with the default renderer and receive no optimization.',
         'label' => 'Frontend Optimizer asset renderer binding',
         'passed' => 'The public asset manifest renderer is bound to the Frontend Optimizer.',
-        'remediation' => 'Ensure the Frontend Optimizer package is installed so its service provider rebinds the FrontendAssetManifestRenderer contract.',
+        'remediation' => 'Ensure the Frontend Optimizer package is installed so its service provider rebinds the FrontendResourcePlanRenderer contract.',
     ],
 ];

@@ -31,10 +31,10 @@ class ResolveOptimizationScopeAction
             return $siteScope;
         }
 
-        $configuredScope = config('capell-frontend-optimizer.scope', OptimizationScope::Site->value);
+        $configuredScope = config('capell-frontend-optimizer.scope', OptimizationScope::PageUrl->value);
 
         return is_string($configuredScope)
-            ? OptimizationScope::tryFrom($configuredScope) ?? OptimizationScope::Site
-            : OptimizationScope::Site;
+            ? OptimizationScope::tryFrom($configuredScope) ?? OptimizationScope::PageUrl
+            : OptimizationScope::PageUrl;
     }
 }

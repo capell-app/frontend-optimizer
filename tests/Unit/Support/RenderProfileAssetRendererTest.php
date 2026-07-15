@@ -265,8 +265,8 @@ it('sanitizes validator hostile generated critical css without dropping critical
     expect($html)
         ->toContain('@supports (((-webkit-hyphens:none)) and (not (color:rgb(from red r g b))))')
         ->toContain('*{--tw-border-style:solid}')
+        ->toContain('@property --tw-content')
         ->toContain('.hero{display:grid}')
         ->not->toContain('margin-trim')
-        ->not->toContain('container-type')
-        ->not->toContain('@property');
+        ->not->toContain('container-type');
 });

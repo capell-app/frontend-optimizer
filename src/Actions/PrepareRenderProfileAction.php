@@ -13,7 +13,10 @@ use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Illuminate\Contracts\Filesystem\Factory;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Lorisleiva\Actions\Concerns\AsAction;
+use Throwable;
 
 /**
  * @method static FrontendRenderProfile run(OptimizationScope $scope, array<string, mixed> $context, array<int, FrontendAssetSet> $assetSets, string $url, array<int, FrontendResourceHintData> $resourceHints = [], ?string $label = null, array<int, string> $criticalCssUrls = [])
@@ -74,7 +77,13 @@ class PrepareRenderProfileAction
                 'status' => OptimizationStatus::Queued->value,
             ])->save();
 
-            dispatch(new GenerateCriticalCssJob($artifact->id, $profile->id));
+            try {
+                dispatch(new GenerateCriticalCssJob($artifact->id, $profile->id));
+            } catch (Throwable $throwable) {
+                $this->releaseFailedClaim($artifact);
+
+                throw $throwable;
+            }
         }
 
         return $profile;
@@ -97,7 +106,7 @@ class PrepareRenderProfileAction
         }
 
         if (in_array($artifact->status, [OptimizationStatus::Queued->value, OptimizationStatus::Running->value], true)) {
-            return false;
+            return $artifact->updated_at?->lt($this->claimCutoff()) === true;
         }
 
         if (! is_string($artifact->critical_css_path) || $artifact->critical_css_path === '') {
@@ -115,10 +124,12 @@ class PrepareRenderProfileAction
     {
         $claimed = FrontendCriticalCssArtifact::query()
             ->whereKey($artifact->getKey())
-            ->whereNotIn('status', [
-                OptimizationStatus::Queued->value,
-                OptimizationStatus::Running->value,
-            ])
+            ->where(function (Builder $query): void {
+                $query->whereNotIn('status', [
+                    OptimizationStatus::Queued->value,
+                    OptimizationStatus::Running->value,
+                ])->orWhere('updated_at', '<', $this->claimCutoff());
+            })
             ->update([
                 'status' => OptimizationStatus::Queued->value,
                 'updated_at' => now(),
@@ -130,5 +141,18 @@ class PrepareRenderProfileAction
         }
 
         return $claimed;
+    }
+
+    private function releaseFailedClaim(FrontendCriticalCssArtifact $artifact): void
+    {
+        $artifact->forceFill(['status' => OptimizationStatus::Failed->value])->save();
+        $artifact->renderProfiles()->update(['status' => OptimizationStatus::Failed->value]);
+    }
+
+    private function claimCutoff(): Carbon
+    {
+        $timeout = max(1, (int) config('capell-frontend-optimizer.generation_claim_timeout_seconds', 900));
+
+        return now()->subSeconds($timeout);
     }
 }
