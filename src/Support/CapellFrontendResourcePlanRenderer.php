@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Support;
 
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
-use Capell\Frontend\Data\Assets\FrontendResourceHintData as CoreFrontendResourceHintData;
 use Capell\Frontend\Data\Assets\FrontendResourcePlanData;
 use Capell\Frontend\Data\Assets\RenderedFrontendResourcesData;
 use Capell\Frontend\Data\Assets\ResolvedFrontendResourceData;
@@ -16,7 +15,6 @@ use Capell\FrontendOptimizer\Actions\PrepareRenderProfileAction;
 use Capell\FrontendOptimizer\Actions\RenderProfileAssetsAction;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssCoverageAction;
 use Capell\FrontendOptimizer\Actions\ResolveOptimizationScopeAction;
-use Capell\FrontendOptimizer\Data\FrontendResourceHintData;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
@@ -26,7 +24,7 @@ use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Arr;
 use Throwable;
 
-final class CapellFrontendAssetManifestRenderer implements FrontendResourcePlanRenderer
+final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRenderer
 {
     public function __construct(
         private readonly DefaultFrontendResourcePlanRenderer $fallbackRenderer,
@@ -36,56 +34,66 @@ final class CapellFrontendAssetManifestRenderer implements FrontendResourcePlanR
 
     public function render(FrontendResourcePlanData $plan, FrontendResourceContextData $context): RenderedFrontendResourcesData
     {
+        $fallback = $this->fallbackRenderer->render($plan, $context);
+
         try {
             $scope = ResolveOptimizationScopeAction::run(
                 layoutScope: $this->modelScope($context->layout),
                 siteScope: $this->modelScope($context->site) ?? $this->criticalCssSettings->scope(),
                 pageScope: $this->modelScope($context->page),
             );
-            $url = $this->url->current();
-            $coverage = ResolveCriticalCssCoverageAction::run($context, $scope, $url);
-            $profileContext = $this->profileContext($context, $scope, $url);
+            $currentUrl = $this->url->current();
+            $coverage = ResolveCriticalCssCoverageAction::run($context, $scope, $currentUrl);
+            $profileContext = $this->profileContext($context, $scope, $currentUrl);
             $profileContext['critical_css_coverage'] = $coverage->fingerprint;
+            $profileContext['frontend_resource_plan'] = $plan->fingerprint;
 
             $profile = PrepareRenderProfileAction::run(
                 scope: $scope,
                 context: $profileContext,
                 assetSets: [$this->assetSet($plan)],
-                url: $url,
-                resourceHints: $this->resourceHints($plan),
+                url: $currentUrl,
                 label: $this->profileLabel($context),
                 criticalCssUrls: $coverage->urls,
             );
-
-            $fallback = $this->fallbackRenderer->render($plan, $context);
-            $inlineHead = $this->fallbackRenderer->render($this->inlineHeadPlan($plan), $context)->headHtml;
+            $supplemental = $this->fallbackRenderer->render(new FrontendResourcePlanData(
+                headResources: array_values(array_filter(
+                    $plan->headResources,
+                    static fn (ResolvedFrontendResourceData $resource): bool => $resource->url === null,
+                )),
+                bodyEndResources: [],
+                lazyActivationGraphs: [],
+                hints: $plan->hints,
+                aliases: [],
+                diagnostics: [],
+                cspOrigins: [],
+                fingerprint: $plan->fingerprint,
+            ), $context);
 
             return new RenderedFrontendResourcesData(
                 headHtml: implode(PHP_EOL, array_filter([
-                    RenderProfileAssetsAction::run($profile)->toHtml(),
-                    $inlineHead,
+                    $supplemental->headHtml,
+                    (string) RenderProfileAssetsAction::run($profile),
                 ])),
                 bodyEndHtml: $fallback->bodyEndHtml,
                 lazyRuntimePayload: $fallback->lazyRuntimePayload,
             );
         } catch (Throwable) {
-            return $this->fallbackRenderer->render($plan, $context);
+            return $fallback;
         }
     }
 
     private function assetSet(FrontendResourcePlanData $plan): FrontendAssetSet
     {
-        $assetSet = FrontendAssetSet::make();
-
-        $assetSet->js(
-            handle: 'frontend-optimizer:critical-css-navigation',
+        $assetSet = FrontendAssetSet::make()->js(
+            handle: 'capell-app/frontend-optimizer:critical-css-navigation',
             path: '/vendor/capell-frontend-optimizer/critical-css-navigation.js',
             loadingStrategy: AssetLoadingStrategy::Deferred,
             packageName: FrontendOptimizerServiceProvider::$packageName,
         );
 
         foreach ($plan->headResources as $resource) {
-            if (! $resource instanceof ResolvedFrontendResourceData || ! is_string($resource->url)) {
+            if (! $resource instanceof ResolvedFrontendResourceData || $resource->url === null) {
                 continue;
             }
 
@@ -98,7 +106,7 @@ final class CapellFrontendAssetManifestRenderer implements FrontendResourcePlanR
                     criticalEligible: $resource->criticalCssEligible,
                     packageName: $resource->package,
                 );
-            } elseif (in_array($resource->kind, [FrontendResourceKind::ModuleScript, FrontendResourceKind::ClassicScript], true)) {
+            } elseif ($resource->kind->isScript()) {
                 $assetSet->js(
                     handle: $resource->handle,
                     path: $resource->url,
@@ -111,71 +119,14 @@ final class CapellFrontendAssetManifestRenderer implements FrontendResourcePlanR
         return $assetSet;
     }
 
-    private function inlineHeadPlan(FrontendResourcePlanData $plan): FrontendResourcePlanData
-    {
-        return new FrontendResourcePlanData(
-            headResources: array_values(array_filter(
-                $plan->headResources,
-                static fn (ResolvedFrontendResourceData $resource): bool => $resource->url === null,
-            )),
-            bodyEndResources: [],
-            lazyActivationGraphs: [],
-            hints: [],
-            aliases: [],
-            diagnostics: [],
-            cspOrigins: [],
-            fingerprint: $plan->fingerprint,
-        );
-    }
-
-    /**
-     * @return array<int, FrontendResourceHintData>
-     */
-    private function resourceHints(FrontendResourcePlanData $plan): array
-    {
-        $hints = [];
-
-        foreach ($plan->hints as $hint) {
-            if (! $hint instanceof CoreFrontendResourceHintData) {
-                continue;
-            }
-
-            $hints[] = new FrontendResourceHintData(
-                rel: $hint->kind->value,
-                href: $hint->href,
-                as: $hint->as?->value,
-                type: $hint->mimeType,
-                crossorigin: $hint->crossOrigin?->value,
-                fetchpriority: $hint->fetchPriority?->value,
-            );
-        }
-
-        return $hints;
-    }
-
     /** @return array<string, mixed> */
     private function profileContext(FrontendResourceContextData $context, OptimizationScope $scope, string $url): array
     {
         $profileContext = [
-            'site' => [
-                'id' => $context->site?->getKey(),
-                'updated_at' => $context->site?->updated_at?->toISOString(),
-            ],
-            'layout' => [
-                'id' => $context->layout?->getKey(),
-                'key' => $context->layout?->key,
-                'updated_at' => $context->layout?->updated_at?->toISOString(),
-            ],
-            'page' => [
-                'id' => $context->page?->getKey(),
-                'type' => $context->page?->getMorphClass(),
-                'updated_at' => $context->page?->updated_at?->toISOString(),
-            ],
-            'theme' => [
-                'id' => $context->theme?->getKey(),
-                'key' => $context->theme?->key,
-                'updated_at' => $context->theme?->updated_at?->toISOString(),
-            ],
+            'site' => ['id' => $context->site?->getKey(), 'updated_at' => $context->site?->updated_at?->toISOString()],
+            'layout' => ['id' => $context->layout?->getKey(), 'key' => $context->layout?->key, 'updated_at' => $context->layout?->updated_at?->toISOString()],
+            'page' => ['id' => $context->page?->getKey(), 'type' => $context->page?->getMorphClass(), 'updated_at' => $context->page?->updated_at?->toISOString()],
+            'theme' => ['id' => $context->theme?->getKey(), 'key' => $context->theme?->key, 'updated_at' => $context->theme?->updated_at?->toISOString()],
         ];
 
         if ($scope === OptimizationScope::Site) {
@@ -213,10 +164,6 @@ final class CapellFrontendAssetManifestRenderer implements FrontendResourcePlanR
             return null;
         }
 
-        if (! is_string($themeKey) || $themeKey === '') {
-            return $layoutKey;
-        }
-
-        return $layoutKey . ' / ' . $themeKey;
+        return is_string($themeKey) && $themeKey !== '' ? $layoutKey . ' / ' . $themeKey : $layoutKey;
     }
 }

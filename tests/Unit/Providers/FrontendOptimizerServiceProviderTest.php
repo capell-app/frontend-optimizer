@@ -18,15 +18,15 @@ use Capell\FrontendOptimizer\Filament\Settings\FrontendOptimizerSettingsSchema;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
-use Capell\FrontendOptimizer\Support\CapellFrontendAssetManifestRenderer;
+use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
 
 it('binds the required playwright generator', function (): void {
     expect(resolve(CriticalCssGenerator::class))->toBeInstanceOf(PlaywrightCriticalCssGenerator::class);
 });
 
-it('binds the Capell frontend resource plan renderer when installed', function (): void {
-    expect(resolve(FrontendResourcePlanRenderer::class))->toBeInstanceOf(CapellFrontendAssetManifestRenderer::class);
+it('binds the Capell frontend asset manifest renderer when installed', function (): void {
+    expect(resolve(FrontendResourcePlanRenderer::class))->toBeInstanceOf(CapellFrontendResourcePlanRenderer::class);
 });
 
 it('exposes frontend optimizer settings defaults', function (): void {

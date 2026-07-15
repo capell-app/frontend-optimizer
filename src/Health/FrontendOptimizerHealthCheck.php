@@ -7,7 +7,7 @@ namespace Capell\FrontendOptimizer\Health;
 use Capell\Core\Contracts\Extensions\ChecksExtensionHealth;
 use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
-use Capell\FrontendOptimizer\Support\CapellFrontendAssetManifestRenderer;
+use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Closure;
 use Illuminate\Contracts\Filesystem\Filesystem;
@@ -147,7 +147,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
 
         if (app()->resolved(FrontendResourcePlanRenderer::class)) {
             try {
-                return resolve(FrontendResourcePlanRenderer::class) instanceof CapellFrontendAssetManifestRenderer;
+                return resolve(FrontendResourcePlanRenderer::class) instanceof CapellFrontendResourcePlanRenderer;
             } catch (Throwable) {
                 return false;
             }
@@ -165,7 +165,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
             $concrete = (new ReflectionFunction($concrete))->getStaticVariables()['concrete'] ?? null;
         }
 
-        return is_string($concrete) && is_a($concrete, CapellFrontendAssetManifestRenderer::class, true);
+        return is_string($concrete) && is_a($concrete, CapellFrontendResourcePlanRenderer::class, true);
     }
 
     public function storageDiskIsWritable(): bool

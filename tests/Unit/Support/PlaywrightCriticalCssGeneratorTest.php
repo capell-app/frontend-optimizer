@@ -24,6 +24,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
 
     const [payloadPath, outputPath] = process.argv.slice(2);
     const payload = JSON.parse(await fs.readFile(payloadPath, 'utf8'));
+    payload.playwright_browsers_path = process.env.PLAYWRIGHT_BROWSERS_PATH ?? null;
     await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, { recursive: true });
     await fs.writeFile(outputPath, '.hero { display: grid; }\n');
     await fs.writeFile(`${outputPath}.payload.json`, JSON.stringify(payload));
@@ -31,6 +32,9 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
 
     config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+    config()->set('capell-frontend-optimizer.playwright.browsers_path', '/tmp/shared-playwright');
+    config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
+    config()->set('app.asset_url', 'http://127.0.0.1:4173/assets');
     SiteDomain::factory()->create(['domain' => 'example.com', 'scheme' => 'https']);
 
     $assetSets = [
@@ -68,6 +72,11 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
     throw_unless(is_array($payload['targets'] ?? null), RuntimeException::class, 'Expected critical CSS payload targets.');
 
     expect($payload['eligible_stylesheet_paths'])->toBe(['/build/hero.css']);
+    expect($payload['asset_origins'])->toBe([[
+        'origin' => 'http://127.0.0.1:4173',
+        'host' => '127.0.0.1',
+        'address' => '127.0.0.1',
+    ]]);
     expect($payload['color_schemes'])->toBe(['light', 'dark']);
     expect(array_column($payload['targets'], 'url'))->toBe(['https://example.com', 'https://example.com/pricing']);
     expect($payload['render_options'])->toMatchArray([
@@ -76,6 +85,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
         'wait_strategy' => 'domcontentloaded',
     ]);
     expect($payload['max_inline_css_bytes'])->toBe(100000);
+    expect($payload['playwright_browsers_path'])->toBe('/tmp/shared-playwright');
 });
 
 it('rejects an unregistered critical CSS generation target before launching a browser', function (): void {
@@ -88,6 +98,30 @@ it('rejects an unregistered critical CSS generation target before launching a br
 
     expect(fn (): string => resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact))
         ->toThrow(InvalidArgumentException::class, 'enabled registered site domain');
+});
+
+it('rejects whitespace-only generated CSS', function (): void {
+    $scriptPath = storage_path('app/frontend-optimizer-test/empty-output.mjs');
+    File::ensureDirectoryExists(dirname($scriptPath));
+    File::put($scriptPath, <<<'JS_WRAP'
+    import fs from 'node:fs/promises';
+
+    const [, outputPath] = process.argv.slice(2);
+    await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, { recursive: true });
+    await fs.writeFile(outputPath, '\n');
+    JS_WRAP);
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+    config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+    SiteDomain::factory()->create(['domain' => 'example.com', 'scheme' => 'https']);
+    $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [],
+        urls: ['https://example.com/'],
+    ));
+
+    expect(fn (): string => resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact))
+        ->toThrow(RuntimeException::class, 'empty output file');
 });
 
 it('allows an explicitly enabled registered private target for local generation', function (): void {
@@ -110,6 +144,33 @@ it('allows an explicitly enabled registered private target for local generation'
         context: ['site' => 1],
         assetSets: [],
         urls: ['http://127.0.0.1'],
+    ));
+
+    expect(resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact))
+        ->toEndWith($artifact->hash . '.css');
+});
+
+it('uses an explicit private address when the registered hostname has no public DNS record', function (): void {
+    $scriptPath = storage_path('app/frontend-optimizer-test/private-hostname-target.mjs');
+    File::ensureDirectoryExists(dirname($scriptPath));
+    File::put($scriptPath, <<<'JS_WRAP'
+    import fs from 'node:fs/promises';
+
+    const [, outputPath] = process.argv.slice(2);
+    await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, { recursive: true });
+    await fs.writeFile(outputPath, 'body{}\n');
+    JS_WRAP);
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+    config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+    config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
+    config()->set('capell-frontend-optimizer.playwright.private_target_address', '127.0.0.1');
+    SiteDomain::factory()->create(['domain' => 'staging.example.invalid', 'scheme' => 'https']);
+
+    $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
+        scope: OptimizationScope::Site,
+        context: ['site' => 1],
+        assetSets: [],
+        urls: ['https://staging.example.invalid'],
     ));
 
     expect(resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact))

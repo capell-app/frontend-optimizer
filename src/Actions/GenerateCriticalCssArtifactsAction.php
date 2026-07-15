@@ -106,6 +106,10 @@ final class GenerateCriticalCssArtifactsAction
             return $this->failure($artifact, 'generated CSS file is missing');
         }
 
+        if (trim((string) $disk->get($artifact->critical_css_path)) === '') {
+            return $this->failure($artifact, 'generated CSS file is empty');
+        }
+
         $bytes = $disk->size($artifact->critical_css_path);
         $limit = $this->settings->maxInlineCssBytes();
 

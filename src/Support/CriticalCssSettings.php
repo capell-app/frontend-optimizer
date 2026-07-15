@@ -28,9 +28,9 @@ final class CriticalCssSettings
 
     public function scope(): OptimizationScope
     {
-        $scope = $this->setting('profile_scope', (string) config('capell-frontend-optimizer.scope', OptimizationScope::Site->value));
+        $scope = $this->setting('profile_scope', (string) config('capell-frontend-optimizer.scope', OptimizationScope::PageUrl->value));
 
-        return OptimizationScope::tryFrom((string) $scope) ?? OptimizationScope::Site;
+        return OptimizationScope::tryFrom((string) $scope) ?? OptimizationScope::PageUrl;
     }
 
     /** @return array<int, array{width: int, height: int}> */

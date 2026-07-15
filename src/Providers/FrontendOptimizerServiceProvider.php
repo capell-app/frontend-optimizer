@@ -29,7 +29,7 @@ use Capell\FrontendOptimizer\Listeners\CaptureCriticalCssPageTypeOptOut;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
-use Capell\FrontendOptimizer\Support\CapellFrontendAssetManifestRenderer;
+use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
 use Illuminate\Support\Facades\Blade;
@@ -79,7 +79,7 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
                 return;
             }
 
-            $this->app->singleton(FrontendResourcePlanRenderer::class, CapellFrontendAssetManifestRenderer::class);
+            $this->app->singleton(FrontendResourcePlanRenderer::class, CapellFrontendResourcePlanRenderer::class);
             $this->registerSettings();
             $this->registerAdminSurface();
             $this->registerCacheInvalidationDependencies();

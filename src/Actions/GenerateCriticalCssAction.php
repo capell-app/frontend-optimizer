@@ -9,6 +9,8 @@ use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
 
@@ -23,6 +25,26 @@ class GenerateCriticalCssAction
 
     public function handle(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile): string
     {
+        $lockSeconds = max(
+            30,
+            (int) config('capell-frontend-optimizer.playwright.timeout', 120) + 30,
+        );
+
+        return Cache::lock('capell-frontend-optimizer:critical-css:' . $artifact->getKey(), $lockSeconds)
+            ->block($lockSeconds, fn (): string => $this->generateWithLock($artifact, $profile));
+    }
+
+    private function generateWithLock(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile): string
+    {
+        $artifact->refresh();
+
+        if ($artifact->status === OptimizationStatus::Generated->value
+            && is_string($artifact->critical_css_path)
+            && $artifact->critical_css_path !== ''
+            && Storage::disk('local')->exists($artifact->critical_css_path)) {
+            return $artifact->critical_css_path;
+        }
+
         $artifact->forceFill(['status' => OptimizationStatus::Running->value])->save();
         $artifact->renderProfiles()->update(['status' => OptimizationStatus::Running->value]);
 
