@@ -34,6 +34,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
     config()->set('capell-frontend-optimizer.playwright.browsers_path', '/tmp/shared-playwright');
     config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
+    putenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN=http://127.0.0.1:18992');
     config()->set('app.asset_url', 'http://127.0.0.1:4173/assets');
     SiteDomain::factory()->create(['domain' => 'example.com', 'scheme' => 'https']);
 
@@ -79,6 +80,10 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
     ]]);
     expect($payload['color_schemes'])->toBe(['light', 'dark']);
     expect(array_column($payload['targets'], 'url'))->toBe(['https://example.com', 'https://example.com/pricing']);
+    expect(array_column($payload['targets'], 'request_url'))->toBe([
+        'http://127.0.0.1:18992/',
+        'http://127.0.0.1:18992/pricing',
+    ]);
     expect($payload['render_options'])->toMatchArray([
         'extra_fold_pixels' => 0,
         'fold_multiplier' => 1.0,
@@ -86,6 +91,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
     ]);
     expect($payload['max_inline_css_bytes'])->toBe(100000);
     expect($payload['playwright_browsers_path'])->toBe('/tmp/shared-playwright');
+    putenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN');
 });
 
 it('rejects an unregistered critical CSS generation target before launching a browser', function (): void {

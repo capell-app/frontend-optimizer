@@ -99,7 +99,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         return sprintf('%s/%s.css', $directory, $artifact->hash);
     }
 
-    /** @return array{url: string, host: string, address: string} */
+    /** @return array{url: string, host: string, address: string, request_url?: string} */
     private function resolveSafeTarget(string $url): array
     {
         $parts = parse_url($url);
@@ -152,7 +152,29 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             $targetUrl = preg_replace('/^https?:/i', $configuredScheme . ':', $url) ?? $url;
         }
 
-        return ['url' => $targetUrl, 'host' => $host, 'address' => $addresses[0]];
+        $target = ['url' => $targetUrl, 'host' => $host, 'address' => $addresses[0]];
+        $privateRequestOrigin = getenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN');
+
+        if (is_string($privateRequestOrigin) && $privateRequestOrigin !== '') {
+            $privateParts = parse_url($privateRequestOrigin);
+            $privateScheme = is_array($privateParts) ? ($privateParts['scheme'] ?? null) : null;
+            $privateHost = is_array($privateParts) ? ($privateParts['host'] ?? null) : null;
+
+            throw_unless(
+                $privateScheme === 'http'
+                && in_array($privateHost, ['127.0.0.1', 'localhost'], true)
+                && is_int($privateParts['port'] ?? null),
+                InvalidArgumentException::class,
+                'Critical CSS private request origin must be an HTTP loopback origin with an explicit port.',
+            );
+
+            $targetParts = parse_url($url);
+            $path = is_array($targetParts) && is_string($targetParts['path'] ?? null) ? $targetParts['path'] : '/';
+            $query = is_array($targetParts) && is_string($targetParts['query'] ?? null) ? '?' . $targetParts['query'] : '';
+            $target['request_url'] = rtrim($privateRequestOrigin, '/') . '/' . ltrim($path, '/') . $query;
+        }
+
+        return $target;
     }
 
     private function registeredSiteDomain(string $host): ?SiteDomain
