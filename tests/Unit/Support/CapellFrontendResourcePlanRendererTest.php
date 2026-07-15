@@ -15,6 +15,7 @@ use Capell\Frontend\Enums\FrontendResourceKind;
 use Capell\Frontend\Enums\FrontendResourcePlacement;
 use Capell\Frontend\Enums\FrontendResourceSourceKind;
 use Capell\Frontend\Enums\RenderingStrategyEnum;
+use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Illuminate\Support\Facades\Bus;
@@ -35,6 +36,26 @@ it('builds an optimizer profile directly from the typed resource plan', function
         ->and(data_get($profile->signature, 'context.frontend_resource_plan'))->toBe($plan->fingerprint)
         ->and(collect($profile->signature['assets'])->firstWhere('handle', 'capell-app/theme-foundation:style')['package_name'])
         ->toBe('capell-app/theme-foundation');
+});
+
+it('does not queue critical css for a page type that opts out', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+
+    $context = optimizerResourceContext();
+    $page = $context->page;
+    expect($page)->toBeInstanceOf(Page::class);
+
+    $page->getBlueprint()->forceFill([
+        'meta' => ['frontend_optimizer' => ['disable_critical_css' => true]],
+    ])->save();
+
+    resolve(CapellFrontendResourcePlanRenderer::class)->render(optimizerResourcePlan(), $context);
+    $profile = FrontendRenderProfile::query()->sole();
+
+    expect(data_get($profile->signature, 'context.page_type_meta.frontend_optimizer.disable_critical_css'))->toBeTrue();
+    Bus::assertNotDispatched(GenerateCriticalCssJob::class);
 });
 
 function optimizerResourceContext(): FrontendResourceContextData

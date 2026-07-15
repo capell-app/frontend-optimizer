@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Support;
 
+use Capell\Core\Models\Blueprint;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\Frontend\Data\Assets\FrontendResourcePlanData;
 use Capell\Frontend\Data\Assets\RenderedFrontendResourcesData;
@@ -128,6 +129,16 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
             'page' => ['id' => $context->page?->getKey(), 'type' => $context->page?->getMorphClass(), 'updated_at' => $context->page?->updated_at?->toISOString()],
             'theme' => ['id' => $context->theme?->getKey(), 'key' => $context->theme?->key, 'updated_at' => $context->theme?->updated_at?->toISOString()],
         ];
+
+        $page = $context->page;
+
+        if ($page instanceof Model && method_exists($page, 'getBlueprint')) {
+            $blueprint = $page->getBlueprint();
+
+            if ($blueprint instanceof Blueprint) {
+                $profileContext['page_type_meta'] = $blueprint->meta;
+            }
+        }
 
         if ($scope === OptimizationScope::Site) {
             return Arr::only($profileContext, ['site', 'theme']);
