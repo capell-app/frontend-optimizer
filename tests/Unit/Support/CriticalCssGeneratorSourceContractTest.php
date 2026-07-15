@@ -44,6 +44,11 @@ it('requires complete non-empty captures and permits only validated asset origin
         ->toContain('produced no CSS rules')
         ->toContain('assetOrigins.map')
         ->toContain('allowedOrigins.has')
+        ->toContain('privateRequestUrl.origin !== targetUrl.origin')
+        ->toContain('...route.request().headers()')
+        ->toContain('...extraHTTPHeaders')
+        ->toContain('host: target.host')
+        ->toContain('route.fulfill({ response })')
         ->not->toContain('[401, 403, 404, 410].includes');
 });
 

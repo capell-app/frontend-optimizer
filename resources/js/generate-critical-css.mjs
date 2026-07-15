@@ -140,6 +140,26 @@ const capture = async ({ target }) => {
             return
         }
 
+        if (
+            requestUrl.origin === targetUrl.origin &&
+            privateRequestUrl.origin !== targetUrl.origin
+        ) {
+            requestUrl.protocol = privateRequestUrl.protocol
+            requestUrl.host = privateRequestUrl.host
+
+            const response = await route.fetch({
+                url: requestUrl.href,
+                headers: {
+                    ...route.request().headers(),
+                    ...extraHTTPHeaders,
+                    host: target.host,
+                },
+            })
+            await route.fulfill({ response })
+
+            return
+        }
+
         await route.continue()
     })
     await page.addInitScript((theme) => {
