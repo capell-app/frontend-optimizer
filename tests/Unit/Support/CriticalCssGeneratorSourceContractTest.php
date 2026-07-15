@@ -46,11 +46,15 @@ it('requires complete non-empty captures and permits only validated asset origin
         ->toContain('allowedOrigins.has')
         ->toContain('const privateRequestUrl = new URL(target.request_url ?? target.url)')
         ->toContain('const extraHTTPHeaders =')
+        ->toContain('const browserHTTPHeaders = Object.fromEntries(')
         ->toContain('privateRequestUrl.origin !== targetUrl.origin')
         ->toContain('...route.request().headers()')
         ->toContain('...extraHTTPHeaders')
         ->toContain('host: target.host')
-        ->toContain('route.fulfill({ response })')
+        ->toContain("'access-control-allow-origin': privateRequestUrl.origin")
+        ->toContain('const response = await navigate(page, privateRequestUrl)')
+        ->toContain("link.crossOrigin = 'anonymous'")
+        ->toContain("link.removeAttribute('href')")
         ->toContain("page.unrouteAll({ behavior: 'wait' })")
         ->not->toContain('[401, 403, 404, 410].includes');
 });

@@ -134,9 +134,14 @@ const capture = async ({ target }) => {
                   ),
               )
             : {}
+    const browserHTTPHeaders = Object.fromEntries(
+        Object.entries(extraHTTPHeaders).filter(
+            ([header]) => header.toLowerCase() !== 'host',
+        ),
+    )
     const page = await browser.newPage({
         colorScheme: colorSchemes[0],
-        extraHTTPHeaders,
+        extraHTTPHeaders: browserHTTPHeaders,
         ignoreHTTPSErrors: payload.ignore_https_errors === true,
         viewport: viewports[0],
     })
@@ -146,11 +151,25 @@ const capture = async ({ target }) => {
         const requestUrl = new URL(route.request().url())
         const allowedOrigins = new Set([
             targetUrl.origin,
+            privateRequestUrl.origin,
             ...assetOrigins.map((assetOrigin) => assetOrigin.origin),
         ])
 
         if (!allowedOrigins.has(requestUrl.origin)) {
             await route.abort()
+
+            return
+        }
+
+        if (requestUrl.origin === privateRequestUrl.origin) {
+            const response = await route.fetch({
+                headers: {
+                    ...route.request().headers(),
+                    ...extraHTTPHeaders,
+                    host: target.host,
+                },
+            })
+            await route.fulfill({ response })
 
             return
         }
@@ -170,7 +189,13 @@ const capture = async ({ target }) => {
                     host: target.host,
                 },
             })
-            await route.fulfill({ response })
+            await route.fulfill({
+                response,
+                headers: {
+                    ...response.headers(),
+                    'access-control-allow-origin': privateRequestUrl.origin,
+                },
+            })
 
             return
         }
@@ -184,7 +209,7 @@ const capture = async ({ target }) => {
             // Storage may be unavailable; the document class below remains authoritative.
         }
     }, colorSchemes[0])
-    const response = await navigate(page, targetUrl)
+    const response = await navigate(page, privateRequestUrl)
 
     if (!response || !response.ok()) {
         throw new Error(
@@ -196,7 +221,7 @@ const capture = async ({ target }) => {
     const normalizedLocation = (url) =>
         `${url.origin}${url.pathname.replace(/\/$/, '')}`
 
-    if (normalizedLocation(finalUrl) !== normalizedLocation(targetUrl)) {
+    if (normalizedLocation(finalUrl) !== normalizedLocation(privateRequestUrl)) {
         await page.close()
 
         throw new Error(
@@ -229,7 +254,11 @@ const capture = async ({ target }) => {
         })
 
         for (const link of links) {
+            const href = link.href
+            link.removeAttribute('href')
+            link.crossOrigin = 'anonymous'
             link.media = 'all'
+            link.href = href
         }
 
         return links.map((link) => normalizePath(link.href))
