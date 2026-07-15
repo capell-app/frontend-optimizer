@@ -99,7 +99,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         return sprintf('%s/%s.css', $directory, $artifact->hash);
     }
 
-    /** @return array{url: string, host: string, address: string, request_url?: string} */
+    /** @return array{url: string, host: string, address: string, request_url?: string, headers?: array<string, string>} */
     private function resolveSafeTarget(string $url): array
     {
         $parts = parse_url($url);
@@ -172,6 +172,11 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             $path = is_array($targetParts) && is_string($targetParts['path'] ?? null) ? $targetParts['path'] : '/';
             $query = is_array($targetParts) && is_string($targetParts['query'] ?? null) ? '?' . $targetParts['query'] : '';
             $target['request_url'] = rtrim($privateRequestOrigin, '/') . '/' . ltrim($path, '/') . $query;
+            $target['headers'] = [
+                'Host' => $host,
+                'X-Forwarded-Host' => $host,
+                'X-Forwarded-Proto' => $scheme,
+            ];
         }
 
         return $target;

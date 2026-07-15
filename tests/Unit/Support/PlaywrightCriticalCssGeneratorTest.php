@@ -84,6 +84,11 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
         'http://127.0.0.1:18992/',
         'http://127.0.0.1:18992/pricing',
     ]);
+    expect($payload['targets'][0]['headers'])->toBe([
+        'Host' => 'example.com',
+        'X-Forwarded-Host' => 'example.com',
+        'X-Forwarded-Proto' => 'https',
+    ]);
     expect($payload['render_options'])->toMatchArray([
         'extra_fold_pixels' => 0,
         'fold_multiplier' => 1.0,
