@@ -59,8 +59,21 @@ it('requires complete non-empty captures and permits only validated asset origin
         ->not->toContain('[401, 403, 404, 410].includes');
 });
 
+it('continues canonical same origin requests without refetching an intercepted route', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    expect($source)
+        ->toContain('privateRequestUrl.origin === targetUrl.origin')
+        ->toContain('await route.continue()');
+});
+
 it('uses rendered geometry instead of selector-name shortcuts for fold detection', function (): void {
     $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    if (! is_string($source)) {
+        throw new RuntimeException('Unable to read the critical CSS generator source.');
+    }
+
     $normalizedSource = preg_replace('/\s+/', ' ', $source);
 
     expect($normalizedSource)
@@ -74,6 +87,11 @@ it('uses rendered geometry instead of selector-name shortcuts for fold detection
 
 it('preserves active hide rules for rendered nodes to prevent layout flashes', function (): void {
     $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    if (! is_string($source)) {
+        throw new RuntimeException('Unable to read the critical CSS generator source.');
+    }
+
     $normalizedSource = preg_replace('/\s+/', ' ', $source);
 
     expect($normalizedSource)

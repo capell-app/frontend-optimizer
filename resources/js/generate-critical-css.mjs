@@ -161,6 +161,15 @@ const capture = async ({ target }) => {
             return
         }
 
+        if (
+            requestUrl.origin === privateRequestUrl.origin &&
+            privateRequestUrl.origin === targetUrl.origin
+        ) {
+            await route.continue()
+
+            return
+        }
+
         if (requestUrl.origin === privateRequestUrl.origin) {
             const response = await route.fetch({
                 headers: {

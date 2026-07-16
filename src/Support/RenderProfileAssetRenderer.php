@@ -30,8 +30,7 @@ class RenderProfileAssetRenderer
 
         if ($this->shouldInlineCriticalCss($profile)) {
             $hasInlineCriticalCss = true;
-            $artifactHash = $this->criticalCssProfileHash($profile);
-            $html[] = '<style data-critical-css="' . $this->escape($artifactHash) . '">' . $this->escapeStyleContents($this->criticalCssContents($profile)) . '</style>';
+            $html[] = '<style data-critical-css>' . $this->escapeStyleContents($this->criticalCssContents($profile)) . '</style>';
         }
 
         $assetHtml = [];
@@ -39,22 +38,9 @@ class RenderProfileAssetRenderer
             $assetHtml[] = $this->renderAsset($asset, $hasInlineCriticalCss);
         }
 
-        if ($hasInlineCriticalCss || array_filter($assetHtml, static fn (string $tag): bool => $tag !== '') !== []) {
-            $html[] = '<meta name="critical-css-profile" content="' . ($hasInlineCriticalCss ? $this->escape($this->criticalCssProfileHash($profile)) : '') . '">';
-        }
-
         $html = [...$html, ...$assetHtml];
 
         return new HtmlString(implode(PHP_EOL, array_filter($html, static fn (string $tag): bool => $tag !== '')));
-    }
-
-    private function criticalCssProfileHash(FrontendRenderProfile $profile): string
-    {
-        if (! $profile->relationLoaded('criticalCssArtifact')) {
-            return $profile->hash;
-        }
-
-        return $profile->criticalCssArtifact->hash ?? $profile->hash;
     }
 
     /**

@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Actions;
 
 use Illuminate\Support\HtmlString;
-use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
 use Stringable;
 
 /**
@@ -13,7 +14,8 @@ use Stringable;
  */
 final class BuildOptimizedImageMarkupAction
 {
-    use AsAction;
+    use AsFake;
+    use AsObject;
 
     /**
      * @param  array<int, int>  $widths

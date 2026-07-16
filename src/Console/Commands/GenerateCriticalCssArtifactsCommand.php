@@ -66,7 +66,7 @@ final class GenerateCriticalCssArtifactsCommand extends Command
     }
 
     /**
-     * @param  Collection<int, string>  $identifiers
+     * @param  Collection<int, non-empty-string>  $identifiers
      * @return Collection<int, FrontendCriticalCssArtifact>
      */
     private function artifacts(Collection $identifiers): Collection

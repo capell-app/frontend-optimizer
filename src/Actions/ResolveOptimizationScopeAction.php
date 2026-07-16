@@ -5,14 +5,16 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
-use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
 
 /**
  * @method static OptimizationScope run(?OptimizationScope $layoutScope = null, ?OptimizationScope $siteScope = null, ?OptimizationScope $pageScope = null)
  */
 class ResolveOptimizationScopeAction
 {
-    use AsAction;
+    use AsFake;
+    use AsObject;
 
     public function handle(
         ?OptimizationScope $layoutScope = null,

@@ -10,14 +10,16 @@ use Capell\FrontendOptimizer\Data\RenderProfileData;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
-use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
 
 /**
  * @method static RenderProfileData run(OptimizationScope $scope, array<string, mixed> $context, array<int, FrontendAssetSet> $assetSets, array<int, FrontendResourceHintData> $resourceHints = [], ?string $label = null)
  */
 class ResolveRenderProfileAction
 {
-    use AsAction;
+    use AsFake;
+    use AsObject;
 
     public function __construct(private readonly CriticalCssSettings $criticalCssSettings) {}
 

@@ -6,14 +6,16 @@ namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Data\RenderProfileData;
 use Illuminate\Contracts\Filesystem\Factory;
-use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
 
 /**
  * @method static string run(RenderProfileData $profile)
  */
 class StoreRenderProfileManifestAction
 {
-    use AsAction;
+    use AsFake;
+    use AsObject;
 
     public function __construct(private readonly Factory $filesystems) {}
 

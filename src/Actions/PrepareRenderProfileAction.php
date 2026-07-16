@@ -15,7 +15,8 @@ use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use DateTimeInterface;
 use Illuminate\Contracts\Filesystem\Factory;
 use Illuminate\Database\Eloquent\Builder;
-use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
 use Throwable;
 
 /**
@@ -23,7 +24,8 @@ use Throwable;
  */
 class PrepareRenderProfileAction
 {
-    use AsAction;
+    use AsFake;
+    use AsObject;
 
     public function __construct(
         private readonly Factory $filesystems,
@@ -151,7 +153,8 @@ class PrepareRenderProfileAction
 
     private function claimCutoff(): DateTimeInterface
     {
-        $timeout = max(1, (int) config('capell-frontend-optimizer.generation_claim_timeout_seconds', 900));
+        $configuredTimeout = config('capell-frontend-optimizer.generation_claim_timeout_seconds', 900);
+        $timeout = max(1, is_int($configuredTimeout) ? $configuredTimeout : 900);
 
         return now()->subSeconds($timeout);
     }

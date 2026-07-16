@@ -14,7 +14,7 @@
             "docs/screenshots.json",
             "src/Filament/Settings/FrontendOptimizerSettingsSchema.php",
             "src/Filament/Extenders/FrontendOptimizerPageSchemaExtender.php",
-            "tests/Feature/PublicHeadOutputSafetyTest.php"
+            "tests/Unit/Support/RenderProfileAssetRendererTest.php"
         ]
     },
     "whyItMatters": {

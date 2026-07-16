@@ -7,12 +7,14 @@ namespace Capell\FrontendOptimizer\Actions;
 use Capell\Frontend\Contracts\FrontendOutputCacheInvalidator;
 use Capell\Frontend\Support\Cache\CacheInvalidationRegistry;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
-use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
 use Throwable;
 
 class InvalidateGeneratedCriticalCssCacheAction
 {
-    use AsAction;
+    use AsFake;
+    use AsObject;
 
     public function handle(FrontendCriticalCssArtifact $artifact): void
     {

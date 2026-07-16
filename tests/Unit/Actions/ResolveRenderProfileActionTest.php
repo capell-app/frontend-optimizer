@@ -96,10 +96,17 @@ it('changes the render profile hash when the critical css generator changes', fu
         assetSets: [FrontendAssetSet::make()->css('hero', 'hero.css')],
     );
 
+    $firstCriticalCss = $first->signature['critical_css'] ?? null;
+    $secondCriticalCss = $second->signature['critical_css'] ?? null;
+
+    if (! is_array($firstCriticalCss) || ! is_array($secondCriticalCss)) {
+        throw new RuntimeException('Expected render profile signatures to contain critical CSS settings.');
+    }
+
     expect($first->hash)->not()->toBe($second->hash)
-        ->and($first->signature['critical_css']['generator_fingerprint'])->not->toBeNull()
-        ->and($first->signature['critical_css']['generator_fingerprint'])
-        ->not->toBe($second->signature['critical_css']['generator_fingerprint']);
+        ->and($firstCriticalCss['generator_fingerprint'] ?? null)->not->toBeNull()
+        ->and($firstCriticalCss['generator_fingerprint'] ?? null)
+        ->not->toBe($secondCriticalCss['generator_fingerprint'] ?? null);
 });
 
 it('includes resource hints in the render profile signature', function (): void {

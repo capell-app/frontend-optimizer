@@ -7,12 +7,14 @@ namespace Capell\FrontendOptimizer\Actions;
 use Capell\FrontendOptimizer\Data\CriticalCssArtifactData;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
-use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
 
 /** @method static FrontendCriticalCssArtifact run(CriticalCssArtifactData $artifactData) */
 final class PersistCriticalCssArtifactAction
 {
-    use AsAction;
+    use AsFake;
+    use AsObject;
 
     public function handle(CriticalCssArtifactData $artifactData): FrontendCriticalCssArtifact
     {

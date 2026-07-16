@@ -13,13 +13,15 @@ use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Illuminate\Contracts\Filesystem\Factory;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Collection;
-use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
 use Throwable;
 
 /** @method static GenerateCriticalCssArtifactsResultData run(Collection<int, FrontendCriticalCssArtifact> $artifacts, bool $verifyOnly = false) */
 final class GenerateCriticalCssArtifactsAction
 {
-    use AsAction;
+    use AsFake;
+    use AsObject;
 
     public function __construct(
         private readonly GenerateCriticalCssAction $generateCriticalCss,
@@ -63,7 +65,7 @@ final class GenerateCriticalCssArtifactsAction
             }
 
             try {
-                $this->generateCriticalCss->handle($artifact, $profile);
+                GenerateCriticalCssAction::run($artifact, $profile);
                 $generated++;
                 $artifact->refresh();
 

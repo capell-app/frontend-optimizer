@@ -7,14 +7,16 @@ namespace Capell\FrontendOptimizer\Actions;
 use Capell\FrontendOptimizer\Data\RenderProfileData;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
-use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
 
 /**
  * @method static FrontendRenderProfile run(RenderProfileData $profile, ?string $manifestPath = null)
  */
 class PersistRenderProfileAction
 {
-    use AsAction;
+    use AsFake;
+    use AsObject;
 
     public function handle(RenderProfileData $profile, ?string $manifestPath = null): FrontendRenderProfile
     {

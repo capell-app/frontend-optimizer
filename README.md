@@ -10,7 +10,7 @@ Frontend Optimizer builds deterministic render profiles and generates critical C
 
 Developers configure optimization defaults and scope overrides through existing settings and content schemas. Public pages receive profile assets and verified critical CSS without exposing optimization or authoring metadata.
 
-Evidence: [`capell.json`](capell.json), [`src/Models/FrontendRenderProfile.php`](src/Models/FrontendRenderProfile.php), [`src/Models/FrontendCriticalCssArtifact.php`](src/Models/FrontendCriticalCssArtifact.php), [`src/Actions/GenerateCriticalCssArtifactsAction.php`](src/Actions/GenerateCriticalCssArtifactsAction.php), [`docs/screenshots.json`](docs/screenshots.json), [`src/Filament/Settings/FrontendOptimizerSettingsSchema.php`](src/Filament/Settings/FrontendOptimizerSettingsSchema.php), [`src/Filament/Extenders/FrontendOptimizerPageSchemaExtender.php`](src/Filament/Extenders/FrontendOptimizerPageSchemaExtender.php), [`tests/Feature/PublicHeadOutputSafetyTest.php`](tests/Feature/PublicHeadOutputSafetyTest.php).
+Evidence: [`capell.json`](capell.json), [`src/Models/FrontendRenderProfile.php`](src/Models/FrontendRenderProfile.php), [`src/Models/FrontendCriticalCssArtifact.php`](src/Models/FrontendCriticalCssArtifact.php), [`src/Actions/GenerateCriticalCssArtifactsAction.php`](src/Actions/GenerateCriticalCssArtifactsAction.php), [`docs/screenshots.json`](docs/screenshots.json), [`src/Filament/Settings/FrontendOptimizerSettingsSchema.php`](src/Filament/Settings/FrontendOptimizerSettingsSchema.php), [`src/Filament/Extenders/FrontendOptimizerPageSchemaExtender.php`](src/Filament/Extenders/FrontendOptimizerPageSchemaExtender.php), [`tests/Unit/Support/RenderProfileAssetRendererTest.php`](tests/Unit/Support/RenderProfileAssetRendererTest.php).
 
 Status details:
 
@@ -39,9 +39,9 @@ Screenshot contract: `docs/screenshots.json`.
 
 - Frontend Optimizer profile asset output (frontend, required).
 - Frontend Optimizer critical CSS output (frontend, required).
-- Frontend Optimizer settings (admin, optional).
-- Frontend Optimizer render profile detail (admin, optional).
-- Frontend Optimizer prune command output (admin, optional).
+- Frontend Optimizer settings (frontend, optional).
+- Frontend Optimizer render profile detail (frontend, optional).
+- Frontend Optimizer prune command output (frontend, optional).
 
 ## Technical Shape
 

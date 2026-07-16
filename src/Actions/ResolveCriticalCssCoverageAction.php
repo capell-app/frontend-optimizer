@@ -7,6 +7,7 @@ namespace Capell\FrontendOptimizer\Actions;
 use Capell\Core\Models\Layout;
 use Capell\Core\Models\Page;
 use Capell\Core\Models\PageUrl;
+use Capell\Core\Models\SiteDomain;
 use Capell\Frontend\Data\FrontendResourceContextData;
 use Capell\FrontendOptimizer\Data\CriticalCssCoverageData;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
@@ -15,13 +16,15 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use LogicException;
-use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
 use Throwable;
 
 /** @method static CriticalCssCoverageData run(FrontendResourceContextData $context, OptimizationScope $scope, string $currentUrl) */
 final class ResolveCriticalCssCoverageAction
 {
-    use AsAction;
+    use AsFake;
+    use AsObject;
 
     public function handle(
         FrontendResourceContextData $context,
@@ -33,6 +36,11 @@ final class ResolveCriticalCssCoverageAction
         }
 
         $siteId = $context->site->getKey();
+
+        if (! is_int($siteId) && ! is_string($siteId)) {
+            throw new LogicException('Critical CSS site coverage requires a scalar site identifier.');
+        }
+
         $siteUpdatedAt = $context->site->getAttribute('updated_at');
         $cacheKey = sprintf(
             'capell:frontend-optimizer:critical-css-coverage:%s:%s',
@@ -40,9 +48,11 @@ final class ResolveCriticalCssCoverageAction
             $siteUpdatedAt instanceof CarbonInterface ? $siteUpdatedAt->getTimestamp() : 'unknown',
         );
 
+        $configuredCacheSeconds = config('capell-frontend-optimizer.coverage_cache_seconds', 60);
+
         return Cache::remember(
             $cacheKey,
-            now()->addSeconds((int) config('capell-frontend-optimizer.coverage_cache_seconds', 60)),
+            now()->addSeconds(is_int($configuredCacheSeconds) ? $configuredCacheSeconds : 60),
             fn (): CriticalCssCoverageData => $this->resolveSiteCoverage($context, $currentUrl),
         );
     }
@@ -57,9 +67,27 @@ final class ResolveCriticalCssCoverageAction
             ->where('site_id', $context->site->getKey())
             ->where('status', true)
             ->whereNull('type')
-            ->with(['pageable', 'siteDomain'])
+            ->with('pageable')
             ->orderBy('id')
             ->get();
+
+        $siteDomains = [];
+
+        foreach (SiteDomain::query()
+            ->where('site_id', $context->site->getKey())
+            ->get() as $siteDomain) {
+            if (is_int($siteDomain->language_id)) {
+                $siteDomains[$siteDomain->language_id] = $siteDomain;
+            }
+        }
+
+        $candidates->each(static function (PageUrl $pageUrl) use ($siteDomains): void {
+            $languageId = $pageUrl->getAttribute('language_id');
+            $pageUrl->setRelation(
+                'siteDomain',
+                is_int($languageId) ? ($siteDomains[$languageId] ?? null) : null,
+            );
+        });
 
         $candidates->loadMorph('pageable', [
             Page::class => ['blueprint.roleRestrictions'],

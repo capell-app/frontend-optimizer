@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Support;
 
-use Capell\Core\Models\Blueprint;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\Frontend\Data\Assets\FrontendResourcePlanData;
 use Capell\Frontend\Data\Assets\RenderedFrontendResourcesData;
@@ -20,6 +19,7 @@ use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Arr;
@@ -124,10 +124,10 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
     private function profileContext(FrontendResourceContextData $context, OptimizationScope $scope, string $url): array
     {
         $profileContext = [
-            'site' => ['id' => $context->site?->getKey(), 'updated_at' => $context->site?->updated_at?->toISOString()],
-            'layout' => ['id' => $context->layout?->getKey(), 'key' => $context->layout?->key, 'updated_at' => $context->layout?->updated_at?->toISOString()],
-            'page' => ['id' => $context->page?->getKey(), 'type' => $context->page?->getMorphClass(), 'updated_at' => $context->page?->updated_at?->toISOString()],
-            'theme' => ['id' => $context->theme?->getKey(), 'key' => $context->theme?->key, 'updated_at' => $context->theme?->updated_at?->toISOString()],
+            'site' => ['id' => $context->site?->getKey(), 'updated_at' => $this->modelUpdatedAt($context->site)],
+            'layout' => ['id' => $context->layout?->getKey(), 'key' => $context->layout?->key, 'updated_at' => $this->modelUpdatedAt($context->layout)],
+            'page' => ['id' => $context->page?->getKey(), 'type' => $context->page?->getMorphClass(), 'updated_at' => $this->modelUpdatedAt($context->page)],
+            'theme' => ['id' => $context->theme?->getKey(), 'key' => $context->theme?->key, 'updated_at' => $this->modelUpdatedAt($context->theme)],
         ];
 
         $page = $context->page;
@@ -135,9 +135,7 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
         if ($page instanceof Model && method_exists($page, 'getBlueprint')) {
             $blueprint = $page->getBlueprint();
 
-            if ($blueprint instanceof Blueprint) {
-                $profileContext['page_type_meta'] = $blueprint->meta;
-            }
+            $profileContext['page_type_meta'] = $blueprint->meta;
         }
 
         if ($scope === OptimizationScope::Site) {
@@ -164,6 +162,17 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
         $scope = data_get($model->getAttribute('meta'), 'frontend_optimizer.profile_scope');
 
         return is_string($scope) ? OptimizationScope::tryFrom($scope) : null;
+    }
+
+    private function modelUpdatedAt(mixed $model): ?string
+    {
+        if (! $model instanceof Model) {
+            return null;
+        }
+
+        $updatedAt = $model->getAttribute('updated_at');
+
+        return $updatedAt instanceof CarbonInterface ? $updatedAt->toISOString() : null;
     }
 
     private function profileLabel(FrontendResourceContextData $context): ?string

@@ -11,12 +11,15 @@ use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
-use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
+use RuntimeException;
 use Throwable;
 
 class GenerateCriticalCssAction
 {
-    use AsAction;
+    use AsFake;
+    use AsObject;
 
     public function __construct(
         private readonly CriticalCssGenerator $generator,
@@ -25,13 +28,20 @@ class GenerateCriticalCssAction
 
     public function handle(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile): string
     {
+        $configuredTimeout = config('capell-frontend-optimizer.playwright.timeout', 120);
         $lockSeconds = max(
             30,
-            (int) config('capell-frontend-optimizer.playwright.timeout', 120) + 30,
+            (is_int($configuredTimeout) ? $configuredTimeout : 120) + 30,
         );
 
-        return Cache::lock('capell-frontend-optimizer:critical-css:' . $artifact->getKey(), $lockSeconds)
+        $criticalCssPath = Cache::lock('capell-frontend-optimizer:critical-css:' . $artifact->hash, $lockSeconds)
             ->block($lockSeconds, fn (): string => $this->generateWithLock($artifact, $profile));
+
+        if (! is_string($criticalCssPath)) {
+            throw new RuntimeException('Critical CSS generation did not return an artifact path.');
+        }
+
+        return $criticalCssPath;
     }
 
     private function generateWithLock(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile): string
@@ -70,7 +80,7 @@ class GenerateCriticalCssAction
             ]);
 
             $this->finishRun($run, OptimizationStatus::Generated);
-            $this->invalidateGeneratedCriticalCssCache->handle($artifact);
+            InvalidateGeneratedCriticalCssCacheAction::run($artifact);
 
             return $criticalCssPath;
         } catch (Throwable $throwable) {

@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $critical_css_path
  * @property string $status
  * @property CarbonInterface|null $generated_at
+ * @property CarbonInterface|null $updated_at
  */
 final class FrontendCriticalCssArtifact extends Model
 {

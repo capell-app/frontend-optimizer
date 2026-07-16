@@ -29,12 +29,26 @@ it('builds an optimizer profile directly from the typed resource plan', function
     $plan = optimizerResourcePlan();
     $rendered = resolve(CapellFrontendResourcePlanRenderer::class)->render($plan, optimizerResourceContext());
     $profile = FrontendRenderProfile::query()->sole();
+    $assets = $profile->signature['assets'] ?? null;
+
+    if (! is_array($assets)) {
+        throw new RuntimeException('Expected the render profile signature to contain assets.');
+    }
+
+    $foundationStyle = collect($assets)->first(
+        static fn (mixed $asset): bool => is_array($asset)
+            && ($asset['handle'] ?? null) === 'capell-app/theme-foundation:style',
+    );
+
+    if (! is_array($foundationStyle)) {
+        throw new RuntimeException('Expected the Foundation style in the render profile signature.');
+    }
 
     expect($rendered->headHtml)->toContain('critical-css-navigation.js')
         ->and($rendered->bodyEndHtml)->toContain('runtime.js')
         ->and($rendered->headHtml . $rendered->bodyEndHtml)->not->toContain('capell-app/theme-foundation', ':runtime', ':style')
         ->and(data_get($profile->signature, 'context.frontend_resource_plan'))->toBe($plan->fingerprint)
-        ->and(collect($profile->signature['assets'])->firstWhere('handle', 'capell-app/theme-foundation:style')['package_name'])
+        ->and($foundationStyle['package_name'] ?? null)
         ->toBe('capell-app/theme-foundation');
 });
 
@@ -45,7 +59,10 @@ it('does not queue critical css for a page type that opts out', function (): voi
 
     $context = optimizerResourceContext();
     $page = $context->page;
-    expect($page)->toBeInstanceOf(Page::class);
+
+    if (! $page instanceof Page) {
+        throw new RuntimeException('Expected the optimizer resource context to contain a page.');
+    }
 
     $page->getBlueprint()->forceFill([
         'meta' => ['frontend_optimizer' => ['disable_critical_css' => true]],

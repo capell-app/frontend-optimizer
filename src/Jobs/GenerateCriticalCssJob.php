@@ -37,7 +37,7 @@ class GenerateCriticalCssJob implements ShouldQueue
             return;
         }
 
-        $action->handle($artifact, $profile);
+        GenerateCriticalCssAction::run($artifact, $profile);
     }
 
     /**
