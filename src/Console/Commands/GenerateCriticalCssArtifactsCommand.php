@@ -22,7 +22,8 @@ final class GenerateCriticalCssArtifactsCommand extends Command
 
     public function handle(): int
     {
-        $identifiers = collect($this->option('artifact'))
+        $artifactOption = $this->option('artifact');
+        $identifiers = collect(is_array($artifactOption) ? $artifactOption : [])
             ->filter(static fn (mixed $identifier): bool => is_string($identifier) && $identifier !== '')
             ->unique()
             ->values();

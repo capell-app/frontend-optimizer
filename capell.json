@@ -129,12 +129,18 @@
             "throttledRoutes": []
         },
         "sensitiveData": {
-            "encryptedFields": [],
+            "encryptedFields": [
+                "Capell\\FrontendOptimizer\\Models\\FrontendOptimizationRun::$message"
+            ],
             "hashedTokenFields": [
                 "frontend_critical_css_artifacts.hash",
                 "frontend_render_profiles.hash"
             ],
-            "redactedOutputClasses": [],
+            "redactedOutputClasses": [
+                "Capell\\FrontendOptimizer\\Actions\\GenerateCriticalCssAction",
+                "Capell\\FrontendOptimizer\\Actions\\GenerateCriticalCssArtifactsAction",
+                "Capell\\FrontendOptimizer\\Support\\CriticalCssFailureRedactor"
+            ],
             "plaintextJustifications": []
         },
         "publicOutput": {

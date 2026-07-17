@@ -24,7 +24,6 @@ final class GenerateCriticalCssArtifactsAction
     use AsObject;
 
     public function __construct(
-        private readonly GenerateCriticalCssAction $generateCriticalCss,
         private readonly Factory $filesystems,
         private readonly CriticalCssSettings $settings,
         private readonly CriticalCssFailureRedactor $failureRedactor,

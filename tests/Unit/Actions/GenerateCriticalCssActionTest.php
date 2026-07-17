@@ -47,7 +47,9 @@ it('records critical css generation runs for successful and failed profile updat
         }
     };
 
-    $path = runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator, $cacheInvalidator), $artifact, $profile);
+    app()->instance(InvalidateGeneratedCriticalCssCacheAction::class, $cacheInvalidator);
+
+    $path = runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator), $artifact, $profile);
 
     $profile->refresh();
     $run = $profile->runs()->firstOrFail();
@@ -81,7 +83,9 @@ it('records critical css generation runs for successful and failed profile updat
         }
     };
 
-    expect(fn (): string => runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($failingGenerator, $cacheInvalidator), $failedArtifact, $failedProfile))
+    app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($failingGenerator));
+
+    expect(fn (): string => GenerateCriticalCssAction::run($failedArtifact, $failedProfile))
         ->toThrow(RuntimeException::class, 'Renderer failed');
 
     $failedProfile->refresh();
@@ -123,7 +127,7 @@ it('invalidates cached frontend output after successful generation', function ()
         }
     };
 
-    runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction), $artifact, $profile);
+    runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator), $artifact, $profile);
 
     expect($invalidator->invalidations)->toBe(1);
 });
@@ -148,7 +152,9 @@ it('redacts browser failure URLs and credentials before persisting a run message
         }
     };
 
-    expect(fn (): string => runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction), $artifact, $profile))
+    app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
+
+    expect(fn (): string => GenerateCriticalCssAction::run($artifact, $profile))
         ->toThrow(RuntimeException::class);
 
     $message = $profile->runs()->sole()->message;
@@ -189,7 +195,7 @@ it('does not rerun a critical css job for a profile that already has generated c
     throw_unless(is_numeric($artifactKey) && is_numeric($profileKey), RuntimeException::class, 'Expected numeric critical CSS keys.');
 
     (new GenerateCriticalCssJob((int) $artifactKey, (int) $profileKey))
-        ->handle(new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction));
+        ->handle(new GenerateCriticalCssAction($generator));
 
     expect($profile->runs()->count())->toBe(0);
 });
@@ -221,7 +227,7 @@ it('does not regenerate an artifact completed while another generator waited for
         }
     };
 
-    $result = runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction), $artifact, $profile);
+    $result = runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator), $artifact, $profile);
 
     expect($result)->toBe($path)
         ->and($profile->runs()->count())->toBe(0);
@@ -267,7 +273,9 @@ it('redacts provider failures before encrypted persistence and queue serializati
         }
     };
 
-    expect(fn (): string => runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction), $artifact, $profile))
+    app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
+
+    expect(fn (): string => GenerateCriticalCssAction::run($artifact, $profile))
         ->toThrow(RuntimeException::class);
 
     $run = FrontendOptimizationRun::query()->firstOrFail();

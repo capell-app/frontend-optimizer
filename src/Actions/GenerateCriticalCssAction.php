@@ -23,7 +23,6 @@ class GenerateCriticalCssAction
 
     public function __construct(
         private readonly CriticalCssGenerator $generator,
-        private readonly InvalidateGeneratedCriticalCssCacheAction $invalidateGeneratedCriticalCssCache,
     ) {}
 
     public function handle(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile): string

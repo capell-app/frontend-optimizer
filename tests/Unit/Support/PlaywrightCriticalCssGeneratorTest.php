@@ -71,6 +71,8 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
 
     throw_unless(is_array($payload), RuntimeException::class, 'Expected a critical CSS payload array.');
     throw_unless(is_array($payload['targets'] ?? null), RuntimeException::class, 'Expected critical CSS payload targets.');
+    $firstTarget = $payload['targets'][0] ?? null;
+    throw_unless(is_array($firstTarget), RuntimeException::class, 'Expected the first critical CSS payload target.');
 
     expect($payload['eligible_stylesheet_paths'])->toBe(['/build/hero.css']);
     expect($payload['asset_origins'])->toBe([[
@@ -84,7 +86,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
         'http://127.0.0.1:18992/',
         'http://127.0.0.1:18992/pricing',
     ]);
-    expect($payload['targets'][0]['headers'])->toBe([
+    expect($firstTarget['headers'])->toBe([
         'Host' => 'example.com',
         'X-Forwarded-Host' => 'example.com',
         'X-Forwarded-Proto' => 'https',

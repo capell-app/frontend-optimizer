@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Capell\FrontendOptimizer\Actions\GenerateCriticalCssAction;
 use Capell\FrontendOptimizer\Actions\GenerateCriticalCssArtifactsAction;
-use Capell\FrontendOptimizer\Actions\InvalidateGeneratedCriticalCssCacheAction;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
@@ -30,8 +29,9 @@ it('generates missing critical css artifacts synchronously and verifies the outp
             return $path;
         }
     };
+    app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
+
     $action = new GenerateCriticalCssArtifactsAction(
-        new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction),
         app('filesystem'),
         app(CriticalCssSettings::class),
         app(CriticalCssFailureRedactor::class),
@@ -70,8 +70,9 @@ it('fails verification for missing and oversized generated files without regener
             throw new RuntimeException('Verification must not generate ' . $artifact->hash);
         }
     };
+    app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
+
     $action = new GenerateCriticalCssArtifactsAction(
-        new GenerateCriticalCssAction($generator, new InvalidateGeneratedCriticalCssCacheAction),
         app('filesystem'),
         app(CriticalCssSettings::class),
         app(CriticalCssFailureRedactor::class),
