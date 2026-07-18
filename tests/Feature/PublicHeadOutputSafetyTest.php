@@ -9,6 +9,7 @@ use Capell\Core\Models\PageUrl;
 use Capell\Core\Models\Site;
 use Capell\Core\Models\Theme;
 use Capell\Frontend\Actions\ResolveFrontendResourcePlanAction;
+use Capell\Frontend\Contracts\FrontendContextReader;
 use Capell\Frontend\Data\Assets\FrontendResourceContributionData;
 use Capell\Frontend\Data\Assets\FrontendResourceData;
 use Capell\Frontend\Data\Assets\FrontendResourcePlanData;
@@ -17,8 +18,6 @@ use Capell\Frontend\Data\FrontendContext;
 use Capell\Frontend\Data\FrontendRuntimeManifestData;
 use Capell\Frontend\Enums\FrontendResourcePlacement;
 use Capell\Frontend\Enums\RenderingStrategyEnum;
-use Capell\Frontend\Facades\Frontend;
-use Capell\Frontend\Support\CapellFrontendContext;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\Tests\Fixtures\Models\User;
@@ -138,7 +137,7 @@ function frontendOptimizerSetPublicHeadContext(FrontendResourcePlanData $resourc
 
     $runtimeManifest = FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly);
 
-    Frontend::swap(new CapellFrontendContext(new FrontendContext(
+    app()->instance(FrontendContextReader::class, new FrontendContext(
         site: $site,
         language: $language,
         page: $page,
@@ -149,5 +148,5 @@ function frontendOptimizerSetPublicHeadContext(FrontendResourcePlanData $resourc
             'runtimeManifest' => $runtimeManifest,
         ],
         slug: null,
-    )));
+    ));
 }

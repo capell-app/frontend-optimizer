@@ -25,7 +25,7 @@ Status details:
 
 **For developers:** Actions separate scope resolution, profile persistence, asset rendering, critical CSS generation, and retention, while the full stylesheet remains blocking until a fresh artifact exists.
 
-**For teams:** Teams can apply a safe site-wide default, opt out at narrower scopes, and regenerate or prune artifacts after frontend changes.
+**For teams:** Teams start with a safe page-URL default, can opt into broader layout or site scopes where appropriate, and regenerate or prune artifacts after frontend changes.
 
 Evidence: [`src/Actions/ResolveOptimizationScopeAction.php`](src/Actions/ResolveOptimizationScopeAction.php), [`src/Actions/PersistRenderProfileAction.php`](src/Actions/PersistRenderProfileAction.php), [`src/Actions/RenderProfileAssetsAction.php`](src/Actions/RenderProfileAssetsAction.php), [`tests/Unit/Actions/GenerateCriticalCssArtifactsActionTest.php`](tests/Unit/Actions/GenerateCriticalCssArtifactsActionTest.php), [`docs/admin-guide.md`](docs/admin-guide.md), [`src/Filament/Extenders/FrontendOptimizerSiteSchemaExtender.php`](src/Filament/Extenders/FrontendOptimizerSiteSchemaExtender.php), [`src/Actions/PruneRenderProfilesAction.php`](src/Actions/PruneRenderProfilesAction.php), [`tests/Unit/Filament/FrontendOptimizerPageTypeConfiguratorTest.php`](tests/Unit/Filament/FrontendOptimizerPageTypeConfiguratorTest.php).
 

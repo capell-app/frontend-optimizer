@@ -25,6 +25,15 @@ use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 
+it('describes page URL coverage as the marketplace default', function (): void {
+    $description = frontendOptimizerPackageManifest()['description'] ?? null;
+
+    expect($description)
+        ->toBeString()
+        ->toContain('Page-URL coverage is the safe default')
+        ->not->toContain('Site-wide coverage is the safe default');
+});
+
 it('keeps marketplace screenshots aligned with the committed runner captures', function (): void {
     $manifest = frontendOptimizerPackageManifest();
     $screenshotContract = json_decode(

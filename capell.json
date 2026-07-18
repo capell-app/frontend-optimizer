@@ -6,7 +6,7 @@
     "kind": "package",
     "capellApiVersion": "^1.0",
     "version": "1.x-dev",
-    "description": "Frontend Optimizer generates above-the-fold CSS from real published Capell pages across mobile, desktop, light, and dark rendering. Site-wide coverage is the safe default, with inherited site, layout, and page overrides. Generation runs on the queue after the first public visit, never blocks the response, and keeps the full stylesheet blocking until a fresh artifact exists. Livewire navigation removes obsolete critical styles as pages change.",
+    "description": "Frontend Optimizer generates above-the-fold CSS from real published Capell pages across mobile, desktop, light, and dark rendering. Page-URL coverage is the safe default, with inherited site, layout, and page overrides for broader reuse where appropriate. Generation runs on the queue after the first public visit, never blocks the response, and keeps the full stylesheet blocking until a fresh artifact exists. Livewire navigation removes obsolete critical styles as pages change.",
     "product": {
         "group": "Capell Operations",
         "tier": "premium",

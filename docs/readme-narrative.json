@@ -28,7 +28,7 @@
             ]
         },
         "teams": {
-            "text": "Teams can apply a safe site-wide default, opt out at narrower scopes, and regenerate or prune artifacts after frontend changes.",
+            "text": "Teams start with a safe page-URL default, can opt into broader layout or site scopes where appropriate, and regenerate or prune artifacts after frontend changes.",
             "evidence": [
                 "docs/admin-guide.md",
                 "src/Filament/Extenders/FrontendOptimizerSiteSchemaExtender.php",
