@@ -92,7 +92,7 @@ class RenderProfileAssetRenderer
 
     private function shouldInlineCriticalCss(FrontendRenderProfile $profile): bool
     {
-        if (! $this->criticalCssSettings->enabled()) {
+        if (! $this->profileEnablesCriticalCss($profile->signature)) {
             return false;
         }
 
@@ -108,7 +108,29 @@ class RenderProfileAssetRenderer
             return false;
         }
 
-        return strlen((string) $this->filesystems->disk('local')->get($profile->critical_css_path)) <= $this->criticalCssSettings->maxInlineCssBytes();
+        return strlen((string) $this->filesystems->disk('local')->get($profile->critical_css_path)) <= $this->profileMaxInlineCssBytes($profile->signature);
+    }
+
+    /** @param array<array-key, mixed> $signature */
+    private function profileEnablesCriticalCss(array $signature): bool
+    {
+        if (config('capell-frontend-optimizer.enabled', true) !== true) {
+            return false;
+        }
+
+        $criticalCss = $signature['critical_css'] ?? null;
+
+        return ! is_array($criticalCss) || ($criticalCss['enabled'] ?? true) === true;
+    }
+
+    /** @param array<array-key, mixed> $signature */
+    private function profileMaxInlineCssBytes(array $signature): int
+    {
+        $criticalCss = $signature['critical_css'] ?? null;
+        $maxInlineCssBytes = is_array($criticalCss) ? ($criticalCss['max_inline_css_bytes'] ?? 20000) : 20000;
+        $validatedMaxInlineCssBytes = filter_var($maxInlineCssBytes, FILTER_VALIDATE_INT);
+
+        return max(1, $validatedMaxInlineCssBytes === false ? 20000 : $validatedMaxInlineCssBytes);
     }
 
     /**
