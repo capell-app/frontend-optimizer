@@ -5,6 +5,15 @@ import {
     rankCriticalCssRules,
 } from './rank-critical-css-rules.mjs'
 
+/**
+ * Exit code used when a target can never be captured no matter how often we
+ * retry (it 404s, or it redirects away from its validated URL). The PHP side
+ * maps this code onto a terminal failure so the queue stops retrying.
+ */
+const UNREACHABLE_TARGET_EXIT_CODE = 65
+
+class UnreachableTargetError extends Error {}
+
 const [payloadPath, outputPath] = process.argv.slice(2)
 
 if (!payloadPath || !outputPath) {
@@ -221,7 +230,7 @@ const capture = async ({ target }) => {
     const response = await navigate(page, privateRequestUrl)
 
     if (!response || !response.ok()) {
-        throw new Error(
+        throw new UnreachableTargetError(
             `Critical CSS target returned ${response?.status() ?? 'no'} response: ${targetUrl}`,
         )
     }
@@ -230,10 +239,12 @@ const capture = async ({ target }) => {
     const normalizedLocation = (url) =>
         `${url.origin}${url.pathname.replace(/\/$/, '')}`
 
-    if (normalizedLocation(finalUrl) !== normalizedLocation(privateRequestUrl)) {
+    if (
+        normalizedLocation(finalUrl) !== normalizedLocation(privateRequestUrl)
+    ) {
         await page.close()
 
-        throw new Error(
+        throw new UnreachableTargetError(
             `Critical CSS target redirected away from its validated URL: ${targetUrl}`,
         )
     }
@@ -850,6 +861,15 @@ try {
             }
         }),
     )
+} catch (error) {
+    if (error instanceof UnreachableTargetError) {
+        await browser.close()
+        console.error(error.message)
+
+        process.exit(UNREACHABLE_TARGET_EXIT_CODE)
+    }
+
+    throw error
 } finally {
     await browser.close()
 }

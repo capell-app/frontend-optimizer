@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Data\PruneRenderProfilesResultData;
+use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Carbon\CarbonImmutable;
@@ -30,7 +31,7 @@ final class PruneRenderProfilesAction
         $retentionDays = max(1, $retentionDays);
         $limit = $limit === null ? null : max(1, $limit);
         $cutoff = CarbonImmutable::now()->subDays($retentionDays);
-        $profiles = $this->profilesOlderThan($cutoff, $limit)->get();
+        $profiles = $this->profilesOlderThan($cutoff, $limit, $this->failedCutoff())->get();
         $matchedProfiles = $profiles->count();
         $deletedProfiles = 0;
         $deletedFiles = 0;
@@ -72,13 +73,30 @@ final class PruneRenderProfilesAction
         );
     }
 
+    private function failedCutoff(): CarbonImmutable
+    {
+        $hours = config('capell-frontend-optimizer.pruning.failed_retention_hours', 24);
+
+        return CarbonImmutable::now()->subHours(max(1, is_int($hours) ? $hours : 24));
+    }
+
     /**
      * @return Builder<FrontendRenderProfile>
      */
-    private function profilesOlderThan(CarbonImmutable $cutoff, ?int $limit): Builder
+    private function profilesOlderThan(CarbonImmutable $cutoff, ?int $limit, CarbonImmutable $failedCutoff): Builder
     {
         $query = FrontendRenderProfile::query()
-            ->where('updated_at', '<', $cutoff)
+            ->where(static function (Builder $query) use ($cutoff, $failedCutoff): void {
+                $query->where('updated_at', '<', $cutoff)
+                    // Failed profiles are debris — typically a target that can
+                    // never be captured — so they clear on a much shorter
+                    // horizon than healthy ones rather than lingering for the
+                    // full retention window.
+                    ->orWhere(static function (Builder $query) use ($failedCutoff): void {
+                        $query->where('status', OptimizationStatus::Failed->value)
+                            ->where('updated_at', '<', $failedCutoff);
+                    });
+            })
             ->orderBy('id');
 
         if ($limit !== null) {

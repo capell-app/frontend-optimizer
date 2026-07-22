@@ -6,6 +6,7 @@ namespace Capell\FrontendOptimizer\Jobs;
 
 use Capell\FrontendOptimizer\Actions\GenerateCriticalCssAction;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
+use Capell\FrontendOptimizer\Exceptions\UnreachableCriticalCssTargetException;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Bus\Queueable;
@@ -14,7 +15,9 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use InvalidArgumentException;
 
 class GenerateCriticalCssJob implements ShouldQueue
 {
@@ -37,7 +40,18 @@ class GenerateCriticalCssJob implements ShouldQueue
             return;
         }
 
-        GenerateCriticalCssAction::run($artifact, $profile);
+        try {
+            GenerateCriticalCssAction::run($artifact, $profile);
+        } catch (UnreachableCriticalCssTargetException|InvalidArgumentException $exception) {
+            // The target 404s, redirects away, or is not an enabled site domain.
+            // Retrying can never change that, and bot-probed URLs would otherwise
+            // accumulate as permanently-failing work that starves real routes.
+            // The action has already marked the artifact as failed.
+            Log::warning('Abandoned critical CSS generation for an unreachable target.', [
+                'critical_css_artifact_id' => $this->criticalCssArtifactId,
+                'reason' => $exception->getMessage(),
+            ]);
+        }
     }
 
     /**

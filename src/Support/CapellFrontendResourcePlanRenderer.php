@@ -37,6 +37,10 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
     {
         $fallback = $this->fallbackRenderer->render($plan, $context);
 
+        if (! $this->isOptimizableRender($context)) {
+            return $fallback;
+        }
+
         try {
             $scope = ResolveOptimizationScopeAction::run(
                 layoutScope: $this->modelScope($context->layout),
@@ -82,6 +86,20 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
         } catch (Throwable) {
             return $fallback;
         }
+    }
+
+    /**
+     * Only renders that resolved to a real, routed page may enrol themselves as
+     * critical CSS work.
+     *
+     * Error pages render through this same path, so without a positive gate any
+     * URL a bot probes — /wp-content/uploads and friends — mints its own
+     * artifact and queues a generation job that can never succeed. The gate is
+     * deliberately an allowlist: never try to recognise bad URLs by their shape.
+     */
+    private function isOptimizableRender(FrontendResourceContextData $context): bool
+    {
+        return $context->page !== null;
     }
 
     private function assetSet(FrontendResourcePlanData $plan): FrontendAssetSet

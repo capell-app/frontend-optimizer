@@ -75,6 +75,27 @@ it('does not queue critical css for a page type that opts out', function (): voi
     Bus::assertNotDispatched(GenerateCriticalCssJob::class);
 });
 
+it('does not enrol renders that resolved no page, such as error pages', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+
+    $context = optimizerResourceContext();
+    $errorPageContext = new FrontendResourceContextData(
+        page: null,
+        site: $context->site,
+        language: $context->language,
+        layout: $context->layout,
+        theme: $context->theme,
+        runtime: $context->runtime,
+    );
+
+    resolve(CapellFrontendResourcePlanRenderer::class)->render(optimizerResourcePlan(), $errorPageContext);
+
+    expect(FrontendRenderProfile::query()->count())->toBe(0);
+    Bus::assertNotDispatched(GenerateCriticalCssJob::class);
+});
+
 function optimizerResourceContext(): FrontendResourceContextData
 {
     $language = Language::factory()->create();

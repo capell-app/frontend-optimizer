@@ -18,6 +18,12 @@ return [
         'theme-foundation:css',
     ],
 
+    'pruning' => [
+        // Failed profiles are debris rather than history, so they clear on a
+        // much shorter horizon than the general retention window.
+        'failed_retention_hours' => 24,
+    ],
+
     'paths' => [
         'manifests' => 'capell/frontend-optimizer/manifests',
         'critical_css' => 'capell/frontend-optimizer/critical-css',

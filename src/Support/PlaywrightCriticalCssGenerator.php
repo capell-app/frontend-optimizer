@@ -10,6 +10,7 @@ use Capell\FrontendOptimizer\Enums\AssetKind;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Exceptions\UnreachableCriticalCssTargetException;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Illuminate\Contracts\Filesystem\Factory;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,6 +21,12 @@ use Symfony\Component\Process\Process;
 
 class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
 {
+    /**
+     * Exit code the generator script uses for targets that can never be
+     * captured. Kept in sync with resources/js/generate-critical-css.mjs.
+     */
+    private const UNREACHABLE_TARGET_EXIT_CODE = 65;
+
     public function __construct(
         private readonly Factory $filesystems,
         private readonly CriticalCssSettings $criticalCssSettings,
@@ -72,8 +79,15 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
 
         if (! $process->isSuccessful()) {
             $message = trim($process->getErrorOutput() . PHP_EOL . $process->getOutput());
+            $message = $message !== '' ? $message : 'Playwright critical CSS generation failed.';
 
-            throw new RuntimeException($message !== '' ? $message : 'Playwright critical CSS generation failed.');
+            throw_if(
+                $process->getExitCode() === self::UNREACHABLE_TARGET_EXIT_CODE,
+                UnreachableCriticalCssTargetException::class,
+                $message,
+            );
+
+            throw new RuntimeException($message);
         }
 
         throw_unless($localDisk->exists($criticalCssPath), RuntimeException::class, 'Playwright critical CSS generation did not create an output file.');
