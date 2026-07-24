@@ -7,11 +7,15 @@ namespace Capell\FrontendOptimizer\Health;
 use Capell\Core\Contracts\Extensions\ChecksExtensionHealth;
 use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
+use Capell\FrontendOptimizer\Actions\ResolveCriticalCssUrlStatusesAction;
+use Capell\FrontendOptimizer\Data\CriticalCssUrlStatusData;
+use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
 use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Closure;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use ReflectionFunction;
 use Symfony\Component\Process\Process;
@@ -31,13 +35,20 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
     {
         $check = new self;
 
-        return collect([
+        $diagnostics = collect([
             $check->rendererBindingCheck(),
             $check->manifestStorageWritableCheck(),
             $check->criticalCssStorageWritableCheck(),
             $check->generatorReadinessCheck(),
             $check->generationQueueDriverCheck(),
+            $check->artifactStorageTableCheck(),
         ]);
+
+        if (! $check->artifactStorageIsReady()) {
+            return $diagnostics;
+        }
+
+        return $diagnostics->concat($check->criticalCssUrlChecks());
     }
 
     public static function passed(): bool
@@ -139,6 +150,96 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
         );
     }
 
+    public function artifactStorageTableCheck(): DoctorCheckResultData
+    {
+        $exists = $this->artifactStorageIsReady();
+
+        return new DoctorCheckResultData(
+            label: (string) __('capell-frontend-optimizer::health.artifact_storage.label'),
+            passed: $exists,
+            message: $exists
+                ? (string) __('capell-frontend-optimizer::health.artifact_storage.passed')
+                : (string) __('capell-frontend-optimizer::health.artifact_storage.failed'),
+            remediation: $exists
+                ? null
+                : (string) __('capell-frontend-optimizer::health.artifact_storage.remediation'),
+            id: 'frontend-optimizer.artifact-storage',
+        );
+    }
+
+    /** @return Collection<int, DoctorCheckResultData> */
+    public function criticalCssUrlChecks(): Collection
+    {
+        if (! resolve(CriticalCssSettings::class)->automaticGenerationEnabled()) {
+            return collect([new DoctorCheckResultData(
+                label: (string) __('capell-frontend-optimizer::health.artifact_state.empty_label'),
+                passed: true,
+                message: (string) __('capell-frontend-optimizer::health.artifact_state.empty_disabled'),
+                id: 'frontend-optimizer.artifact-state.disabled',
+            )]);
+        }
+
+        $statuses = ResolveCriticalCssUrlStatusesAction::run();
+
+        if ($statuses->isEmpty()) {
+            return collect([new DoctorCheckResultData(
+                label: (string) __('capell-frontend-optimizer::health.artifact_state.empty_label'),
+                passed: false,
+                message: (string) __('capell-frontend-optimizer::health.artifact_state.empty_failed'),
+                remediation: (string) __('capell-frontend-optimizer::health.artifact_state.remediation'),
+                id: 'frontend-optimizer.artifact-state.empty',
+            )]);
+        }
+
+        return $statuses->map(function (CriticalCssUrlStatusData $status): DoctorCheckResultData {
+            $passed = $status->state === CriticalCssArtifactState::Exists;
+
+            return new DoctorCheckResultData(
+                label: (string) __('capell-frontend-optimizer::health.artifact_state.label', ['url' => $status->url]),
+                passed: $passed,
+                message: $passed
+                    ? (string) __('capell-frontend-optimizer::health.artifact_state.passed', [
+                        'bytes' => $status->bytes ?? 0,
+                        'attempts' => $status->attempts,
+                    ])
+                    : (string) __('capell-frontend-optimizer::health.artifact_state.failed', [
+                        'state' => $status->state->value,
+                        'bytes' => $status->bytes ?? 0,
+                        'limit' => $status->maxBytes,
+                        'attempts' => $status->attempts,
+                        'next' => $status->nextAttemptAt ?? (string) __('capell-frontend-optimizer::health.values.not_scheduled'),
+                        'exhausted' => (string) __($status->retryExhausted
+                            ? 'capell-frontend-optimizer::health.values.yes'
+                            : 'capell-frontend-optimizer::health.values.no'),
+                    ]),
+                remediation: $passed
+                    ? null
+                    : (string) __('capell-frontend-optimizer::health.artifact_state.remediation'),
+                id: 'frontend-optimizer.artifact-state.' . hash('sha256', $status->url),
+                evidence: [
+                    'artifact_id' => $status->artifactId,
+                    'attempts' => $status->attempts,
+                    'bytes' => $status->bytes,
+                    'max_bytes' => $status->maxBytes,
+                    'next_attempt_at' => $status->nextAttemptAt,
+                    'retry_exhausted' => $status->retryExhausted,
+                    'state' => $status->state->value,
+                    'url' => $status->url,
+                ],
+            );
+        })->values();
+    }
+
+    public function artifactStorageIsReady(): bool
+    {
+        return Schema::hasColumns('frontend_render_profiles', ['last_selected_at', 'selection_key'])
+            && Schema::hasColumns('frontend_critical_css_artifacts', [
+                'generation_attempts',
+                'last_generation_attempt_at',
+                'next_generation_attempt_at',
+            ]);
+    }
+
     public function optimizerRendererIsBound(): bool
     {
         if (! app()->bound(FrontendResourcePlanRenderer::class)) {
@@ -237,17 +338,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
 
     public function generationRunsOnSyncQueue(): bool
     {
-        if (! resolve(CriticalCssSettings::class)->automaticGenerationEnabled()) {
-            return false;
-        }
-
-        $connection = config('queue.default');
-
-        if (! is_string($connection)) {
-            return true;
-        }
-
-        return config(sprintf('queue.connections.%s.driver', $connection)) === 'sync';
+        return resolve(CriticalCssSettings::class)->generationRunsOnSyncQueue();
     }
 
     private function storageDisk(): Filesystem

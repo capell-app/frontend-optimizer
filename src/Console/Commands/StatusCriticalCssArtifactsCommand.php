@@ -1,0 +1,75 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Capell\FrontendOptimizer\Console\Commands;
+
+use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
+use Capell\Core\Data\Diagnostics\DoctorReportData;
+use Capell\FrontendOptimizer\Actions\RequeueCriticalCssArtifactsAction;
+use Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck;
+use Illuminate\Console\Command;
+
+final class StatusCriticalCssArtifactsCommand extends Command
+{
+    protected $signature = 'capell:frontend-optimizer:status
+        {--json : Output a machine-readable health report}
+        {--repair : Re-enqueue due missing, stale, or oversize artifacts before reporting}';
+
+    protected $description = 'Report per-URL critical CSS health and optionally re-enqueue recoverable artifacts.';
+
+    public function handle(): int
+    {
+        $checks = FrontendOptimizerHealthCheck::runDiagnostics();
+        $artifactStorageReady = $checks
+            ->first(static fn (DoctorCheckResultData $check): bool => $check->id === 'frontend-optimizer.artifact-storage')
+            ?->passed === true;
+        $requeued = (bool) $this->option('repair') && $artifactStorageReady
+            ? RequeueCriticalCssArtifactsAction::run()
+            : 0;
+
+        if ($requeued > 0) {
+            $checks = FrontendOptimizerHealthCheck::runDiagnostics();
+        }
+        $report = new DoctorReportData(
+            status: $checks->every(static fn (DoctorCheckResultData $check): bool => $check->passed) ? 'passed' : 'failed',
+            checks: $checks->values(),
+        );
+
+        if ((bool) $this->option('json')) {
+            $json = json_encode([
+                ...$report->toArray(),
+                'requeued' => $requeued,
+            ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+
+            foreach (explode(PHP_EOL, $json) as $line) {
+                $this->line($line);
+            }
+
+            return $report->passed() ? self::SUCCESS : self::FAILURE;
+        }
+
+        if ((bool) $this->option('repair')) {
+            $this->components->info((string) __('capell-frontend-optimizer::commands.status.requeued', [
+                'count' => $requeued,
+            ]));
+        }
+
+        $this->table(
+            [
+                (string) __('capell-frontend-optimizer::commands.status.column_check'),
+                (string) __('capell-frontend-optimizer::commands.status.column_state'),
+                (string) __('capell-frontend-optimizer::commands.status.column_result'),
+            ],
+            $checks->map(static fn (DoctorCheckResultData $check): array => [
+                $check->label,
+                (string) __($check->passed
+                    ? 'capell-frontend-optimizer::commands.status.state_ok'
+                    : 'capell-frontend-optimizer::commands.status.state_failed'),
+                $check->message,
+            ])->all(),
+        );
+
+        return $report->passed() ? self::SUCCESS : self::FAILURE;
+    }
+}

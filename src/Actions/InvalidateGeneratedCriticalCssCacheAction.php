@@ -9,7 +9,6 @@ use Capell\Frontend\Support\Cache\CacheInvalidationRegistry;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
-use Throwable;
 
 class InvalidateGeneratedCriticalCssCacheAction
 {
@@ -18,20 +17,16 @@ class InvalidateGeneratedCriticalCssCacheAction
 
     public function handle(FrontendCriticalCssArtifact $artifact): void
     {
-        try {
-            if (app()->bound(CacheInvalidationRegistry::class)) {
-                $registry = resolve(CacheInvalidationRegistry::class);
+        if (app()->bound(CacheInvalidationRegistry::class)) {
+            $registry = resolve(CacheInvalidationRegistry::class);
 
-                if ($registry instanceof CacheInvalidationRegistry) {
-                    $registry->invalidateChangedModel($artifact);
-                }
+            if ($registry instanceof CacheInvalidationRegistry) {
+                $registry->invalidateChangedModel($artifact);
             }
+        }
 
-            if (app()->bound(FrontendOutputCacheInvalidator::class)) {
-                resolve(FrontendOutputCacheInvalidator::class)->invalidateAll();
-            }
-        } catch (Throwable $throwable) {
-            report($throwable);
+        if (app()->bound(FrontendOutputCacheInvalidator::class)) {
+            resolve(FrontendOutputCacheInvalidator::class)->invalidateAll();
         }
     }
 }

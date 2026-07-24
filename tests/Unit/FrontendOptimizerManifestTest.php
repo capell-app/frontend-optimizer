@@ -5,9 +5,11 @@ declare(strict_types=1);
 use Capell\Core\Contracts\Extensions\ChecksExtensionHealth;
 use Capell\Core\Contracts\Extensions\ExtensionContribution;
 use Capell\Core\Contracts\Extensions\RegistersExtensionSetting;
+use Capell\Core\Contracts\Extensions\RunsExtensionMigration;
 use Capell\Core\Contracts\Extensions\RunsScheduledExtensionJob;
 use Capell\FrontendOptimizer\Console\Commands\GenerateCriticalCssArtifactsCommand;
 use Capell\FrontendOptimizer\Console\Commands\PruneRenderProfilesCommand;
+use Capell\FrontendOptimizer\Console\Commands\StatusCriticalCssArtifactsCommand;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerPageSchemaExtender;
@@ -16,7 +18,9 @@ use Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerConfiguratorContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerConsoleCommandsContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerHealthContribution;
+use Capell\FrontendOptimizer\Manifest\FrontendOptimizerMigrationsContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerModelsContribution;
+use Capell\FrontendOptimizer\Manifest\FrontendOptimizerRecoveryScheduleContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerRetentionScheduleContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerSchemaExtendersContribution;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerSettingsContribution;
@@ -160,10 +164,12 @@ it('declares shipped admin configurator and operational contribution metadata', 
             'commands' => [
                 'capell:frontend-optimizer:generate-critical-css',
                 'capell:frontend-optimizer:prune-profiles',
+                'capell:frontend-optimizer:status',
             ],
             'commandClasses' => [
                 GenerateCriticalCssArtifactsCommand::class,
                 PruneRenderProfilesCommand::class,
+                StatusCriticalCssArtifactsCommand::class,
             ],
         ])
         ->and($contributes)->toContain([
@@ -171,6 +177,12 @@ it('declares shipped admin configurator and operational contribution metadata', 
             'class' => FrontendOptimizerRetentionScheduleContribution::class,
             'command' => 'capell:frontend-optimizer:prune-profiles',
             'frequency' => 'daily',
+        ])
+        ->and($contributes)->toContain([
+            'type' => 'scheduled-job',
+            'class' => FrontendOptimizerRecoveryScheduleContribution::class,
+            'command' => 'capell:frontend-optimizer:status --repair',
+            'frequency' => 'everyFiveMinutes',
         ])
         ->and($contributes)->toContain([
             'type' => 'setting',
@@ -183,14 +195,31 @@ it('declares shipped admin configurator and operational contribution metadata', 
             'class' => FrontendOptimizerHealthContribution::class,
             'checkClass' => FrontendOptimizerHealthCheck::class,
         ])
+        ->and($contributes)->toContain([
+            'type' => 'migration',
+            'class' => FrontendOptimizerMigrationsContribution::class,
+            'tables' => [
+                'frontend_critical_css_artifacts',
+                'frontend_render_profiles',
+                'frontend_optimization_runs',
+            ],
+            'migrationFiles' => [
+                '2026_05_10_190851_01_create_frontend_optimizer_tables',
+                '2026_07_10_000002_encrypt_frontend_optimizer_run_messages',
+                '2026_07_13_000001_create_frontend_critical_css_artifacts_table',
+                '2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts',
+            ],
+        ])
         ->and(data_get($manifest, 'contributionTraceability.deferredContributions'))->toBe([])
         ->and(class_implements(FrontendOptimizerConfiguratorContribution::class))->toContain(ExtensionContribution::class)
         ->and(class_implements(FrontendOptimizerModelsContribution::class))->toContain(ExtensionContribution::class)
         ->and(class_implements(FrontendOptimizerSchemaExtendersContribution::class))->toContain(ExtensionContribution::class)
         ->and(class_implements(FrontendOptimizerConsoleCommandsContribution::class))->toContain(ExtensionContribution::class)
         ->and(class_implements(FrontendOptimizerRetentionScheduleContribution::class))->toContain(RunsScheduledExtensionJob::class)
+        ->and(class_implements(FrontendOptimizerRecoveryScheduleContribution::class))->toContain(RunsScheduledExtensionJob::class)
         ->and(class_implements(FrontendOptimizerSettingsContribution::class))->toContain(RegistersExtensionSetting::class)
-        ->and(class_implements(FrontendOptimizerHealthContribution::class))->toContain(ChecksExtensionHealth::class);
+        ->and(class_implements(FrontendOptimizerHealthContribution::class))->toContain(ChecksExtensionHealth::class)
+        ->and(class_implements(FrontendOptimizerMigrationsContribution::class))->toContain(RunsExtensionMigration::class);
 });
 
 /**

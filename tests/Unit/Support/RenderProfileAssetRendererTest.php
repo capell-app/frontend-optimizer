@@ -3,16 +3,39 @@
 declare(strict_types=1);
 
 use Capell\FrontendOptimizer\Actions\PersistRenderProfileAction;
+use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactStateAction;
 use Capell\FrontendOptimizer\Actions\ResolveRenderProfileAction;
+use Capell\FrontendOptimizer\Actions\WarnBlockingCriticalCssFallbackAction;
+use Capell\FrontendOptimizer\Data\CriticalCssArtifactStateData;
 use Capell\FrontendOptimizer\Data\FrontendResourceHintData;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
+use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
+use Capell\FrontendOptimizer\Support\CriticalCssInlineFormatter;
+use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Capell\FrontendOptimizer\Support\RenderProfileAssetRenderer;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+
+/** @param array<int, string> $stylesheetPaths */
+function putValidCriticalCss(string $path, string $css, array $stylesheetPaths = ['/build/hero.css']): void
+{
+    $contents = $css . str_repeat('/* validated capture */', 16);
+    Storage::disk('local')->put($path, $contents);
+    Storage::disk('local')->put($path . '.json', json_encode([
+        'expected_stylesheet_paths' => $stylesheetPaths,
+        'activated_stylesheet_paths' => $stylesheetPaths,
+        'readable_stylesheet_paths' => $stylesheetPaths,
+        'stylesheet_rule_count' => 100,
+        'output_bytes' => strlen($contents),
+        'output_sha256' => hash('sha256', $contents),
+    ], JSON_THROW_ON_ERROR));
+}
 
 it('renders only profile assets and inline critical css when available', function (): void {
     Storage::fake('local');
@@ -34,11 +57,12 @@ it('renders only profile assets and inline critical css when available', functio
         'status' => OptimizationStatus::Generated->value,
     ])->save();
 
-    Storage::disk('local')->put('capell/frontend-optimizer/critical-css/test.css', '.hero { display: grid; }');
+    putValidCriticalCss('capell/frontend-optimizer/critical-css/test.css', '.hero { display: grid; }', ['/build/base.css', '/build/carousel.css']);
 
     $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
-    expect($html)->toContain('<style data-critical-css>body { margin: 0; }' . PHP_EOL . '.hero { display: grid; }</style>')
+    expect($html)->toContain('<style data-critical-css data-critical-css-digest=')
+        ->and($html)->toContain('body { margin: 0; }' . PHP_EOL . '.hero { display: grid; }')
         ->and($html)->toContain('<link rel="stylesheet" href="/build/base.css">')
         ->and($html)->toContain('<link rel="preload" as="style" href="/build/carousel.css"')
         ->and($html)->toContain('<script type="module" defer src="/build/carousel.js"></script>')
@@ -140,7 +164,7 @@ it('renders normal stylesheet output when critical css is disabled globally', fu
         'status' => OptimizationStatus::Generated->value,
     ])->save();
 
-    Storage::disk('local')->put('capell/frontend-optimizer/critical-css/test.css', '.hero { display: grid; }');
+    putValidCriticalCss('capell/frontend-optimizer/critical-css/test.css', '.hero { display: grid; }');
 
     $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
@@ -177,7 +201,7 @@ it('does not inline critical css for disabled page types', function (): void {
         'status' => OptimizationStatus::Generated->value,
     ])->save();
 
-    Storage::disk('local')->put('capell/frontend-optimizer/critical-css/test.css', '.hero { display: grid; }');
+    putValidCriticalCss('capell/frontend-optimizer/critical-css/test.css', '.hero { display: grid; }');
 
     $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
@@ -212,6 +236,103 @@ it('falls back to normal critical stylesheets until generated css is available',
         ->and($html)->not->toContain('<style>');
 });
 
+it('logs a blocking critical css fallback once per latch ttl', function (): void {
+    Storage::fake('local');
+    Cache::flush();
+    $log = Log::spy();
+
+    $profile = PersistRenderProfileAction::run(ResolveRenderProfileAction::run(
+        scope: OptimizationScope::PageUrl,
+        context: ['url' => 'https://example.test/missing'],
+        assetSets: [FrontendAssetSet::make()->css(
+            'hero',
+            '/build/hero.css',
+            AssetLoadingStrategy::Deferred,
+            AssetSlot::AboveFold,
+            true,
+        )],
+    ));
+
+    resolve(RenderProfileAssetRenderer::class)->render($profile);
+    resolve(RenderProfileAssetRenderer::class)->render($profile);
+
+    $log->shouldHaveReceived('warning')
+        ->once()
+        ->withArgs(static fn (string $message, array $context): bool => $message === 'Serving a blocking stylesheet because no usable critical CSS artifact exists.'
+            && ($context['state'] ?? null) === 'missing');
+});
+
+it('keeps serving blocking css when the warning latch cache is unavailable', function (): void {
+    Storage::fake('local');
+    $profile = PersistRenderProfileAction::run(ResolveRenderProfileAction::run(
+        scope: OptimizationScope::PageUrl,
+        context: ['url' => 'https://example.test/cache-outage'],
+        assetSets: [FrontendAssetSet::make()->css(
+            'hero',
+            '/build/hero.css',
+            AssetLoadingStrategy::Deferred,
+            AssetSlot::AboveFold,
+            true,
+        )],
+    ));
+    $action = new WarnBlockingCriticalCssFallbackAction(resolve(CriticalCssSettings::class));
+    $state = new CriticalCssArtifactStateData(CriticalCssArtifactState::Missing, null, 100000);
+    Cache::shouldReceive('add')->twice()->andThrow(new RuntimeException('Cache unavailable.'));
+    $log = Log::spy();
+
+    $firstLogged = $action->handle($profile, $state);
+    $secondLogged = $action->handle($profile, $state);
+
+    expect($firstLogged)->toBeTrue()
+        ->and($secondLogged)->toBeFalse();
+    $log->shouldHaveReceived('warning')->once();
+});
+
+it('includes renderer-added bytes when enforcing the inline cap boundary', function (): void {
+    Storage::fake('local');
+    $path = 'capell/frontend-optimizer/critical-css/boundary.css';
+    $formatter = resolve(CriticalCssInlineFormatter::class);
+    $maxBytes = 1000;
+    $terminator = '</style';
+    $css = $terminator . str_repeat('a', $maxBytes - strlen($formatter->format($terminator)));
+    Storage::disk('local')->put($path, $css);
+    Storage::disk('local')->put($path . '.json', json_encode([
+        'expected_stylesheet_paths' => ['/build/hero.css'],
+        'activated_stylesheet_paths' => ['/build/hero.css'],
+        'readable_stylesheet_paths' => ['/build/hero.css'],
+        'stylesheet_rule_count' => 1,
+        'output_bytes' => strlen($css),
+        'output_sha256' => hash('sha256', $css),
+    ], JSON_THROW_ON_ERROR));
+    $signature = [
+        'assets' => [[
+            'critical_eligible' => true,
+            'kind' => 'css',
+            'loading_strategy' => 'deferred',
+            'path' => '/build/hero.css',
+            'slot' => 'above_fold',
+        ]],
+        'critical_css' => ['max_inline_css_bytes' => $maxBytes],
+    ];
+
+    $atLimit = ResolveCriticalCssArtifactStateAction::run($path, OptimizationStatus::Generated->value, $signature);
+    Storage::disk('local')->put($path, $css . 'a');
+    Storage::disk('local')->put($path . '.json', json_encode([
+        'expected_stylesheet_paths' => ['/build/hero.css'],
+        'activated_stylesheet_paths' => ['/build/hero.css'],
+        'readable_stylesheet_paths' => ['/build/hero.css'],
+        'stylesheet_rule_count' => 1,
+        'output_bytes' => strlen($css . 'a'),
+        'output_sha256' => hash('sha256', $css . 'a'),
+    ], JSON_THROW_ON_ERROR));
+    $overLimit = ResolveCriticalCssArtifactStateAction::run($path, OptimizationStatus::Generated->value, $signature);
+
+    expect($atLimit->state)->toBe(CriticalCssArtifactState::Exists)
+        ->and($atLimit->bytes)->toBe($maxBytes)
+        ->and($overLimit->state)->toBe(CriticalCssArtifactState::Oversize)
+        ->and($overLimit->bytes)->toBe($maxBytes + 1);
+});
+
 it('escapes inline critical css style terminators', function (): void {
     Storage::fake('local');
 
@@ -227,7 +348,7 @@ it('escapes inline critical css style terminators', function (): void {
         'status' => OptimizationStatus::Generated->value,
     ])->save();
 
-    Storage::disk('local')->put('capell/frontend-optimizer/critical-css/test.css', '.hero::after { content: "</style>"; }');
+    putValidCriticalCss('capell/frontend-optimizer/critical-css/test.css', '.hero::after { content: "</style>"; }');
 
     $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
@@ -251,7 +372,7 @@ it('sanitizes validator hostile generated critical css without dropping critical
         'status' => OptimizationStatus::Generated->value,
     ])->save();
 
-    Storage::disk('local')->put('capell/frontend-optimizer/critical-css/test.css', implode('', [
+    putValidCriticalCss('capell/frontend-optimizer/critical-css/test.css', implode('', [
         '@supports (((-webkit-hyphens:none)) and (not (margin-trim: inline))) {',
         '*{--tw-border-style:solid}',
         '}',
@@ -270,3 +391,26 @@ it('sanitizes validator hostile generated critical css without dropping critical
         ->not->toContain('margin-trim')
         ->not->toContain('container-type');
 });
+
+it('falls back to a blocking stylesheet when the capture manifest is missing or mismatched', function (string $manifestState): void {
+    Storage::fake('local');
+
+    $profileData = ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [FrontendAssetSet::make()->css('hero', '/build/hero.css', AssetLoadingStrategy::Deferred, AssetSlot::AboveFold, true)],
+    );
+    $profile = PersistRenderProfileAction::run($profileData);
+    $path = 'capell/frontend-optimizer/critical-css/invalid.css';
+    $profile->forceFill(['critical_css_path' => $path, 'status' => OptimizationStatus::Generated->value])->save();
+    Storage::disk('local')->put($path, str_repeat('.hero{display:grid}', 20));
+
+    if ($manifestState === 'mismatched') {
+        putValidCriticalCss($path, '.hero{display:grid}', ['/build/old.css']);
+    }
+
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
+
+    expect($html)->toContain('<link rel="stylesheet" href="/build/hero.css">')
+        ->not->toContain('data-critical-css');
+})->with(['missing', 'mismatched']);

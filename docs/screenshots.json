@@ -22,15 +22,18 @@
         },
         {
             "id": "frontend-optimizer-critical-css-output",
-            "title": "Frontend Optimizer critical CSS output.",
+            "title": "Illustrative frontend optimizer critical CSS output preview.",
             "package": "frontend-optimizer",
             "surface": "frontend",
-            "targetType": "artifact",
-            "target": null,
+            "targetType": "frontend-url",
+            "target": "/screenshot-fixtures/catalogue/frontend-optimizer/frontend-optimizer-critical-css-output",
             "required": true,
-            "notes": "Capture the generated critical CSS or manifest artifact for a seeded render profile after the optimizer has run.",
+            "notes": "Illustrative deterministic catalogue fixture, not a live package UI capture. Capture the generated critical CSS or manifest artifact for a seeded render profile after the optimizer has run.",
             "useCase": "A developer reviews generated critical CSS or its manifest artifact for a seeded render profile.",
-            "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-critical-css-output.png"
+            "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-critical-css-output.png",
+            "url": "/screenshot-fixtures/catalogue/frontend-optimizer/frontend-optimizer-critical-css-output",
+            "colorSchemes": ["light", "dark"],
+            "fixtureKind": "illustrative-catalogue"
         },
         {
             "id": "frontend-optimizer-settings",

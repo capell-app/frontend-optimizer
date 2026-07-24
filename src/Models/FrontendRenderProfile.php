@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -20,6 +21,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property array<array-key, mixed>|null $manifest
  * @property string|null $critical_css_path
  * @property string $status
+ * @property CarbonInterface|null $last_selected_at
+ * @property string|null $selection_key
  */
 class FrontendRenderProfile extends Model
 {
@@ -32,14 +35,17 @@ class FrontendRenderProfile extends Model
         'generated_at',
         'hash',
         'label',
+        'last_selected_at',
         'manifest',
         'scope',
+        'selection_key',
         'signature',
         'status',
     ];
 
     protected $casts = [
         'generated_at' => 'datetime',
+        'last_selected_at' => 'datetime',
         'manifest' => 'array',
         'signature' => 'array',
     ];

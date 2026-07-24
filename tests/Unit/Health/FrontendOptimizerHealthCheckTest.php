@@ -41,15 +41,25 @@ it('reports a compatible capell api version', function (): void {
 it('runs real diagnostics returning check results', function (): void {
     $results = FrontendOptimizerHealthCheck::runDiagnostics();
 
-    expect($results)->toHaveCount(5)
+    expect($results)->toHaveCount(7)
         ->and($results->every(static fn (mixed $result): bool => $result instanceof DoctorCheckResultData))->toBeTrue();
 });
 
-it('passes when the renderer, storage paths, generator, and queue are ready', function (): void {
+it('passes with no enrolled urls when automatic generation is disabled', function (): void {
+    Config::set('capell-frontend-optimizer.enabled', false);
     $results = FrontendOptimizerHealthCheck::runDiagnostics();
 
     expect(FrontendOptimizerHealthCheck::passed())->toBeTrue()
         ->and($results->every(static fn (DoctorCheckResultData $result): bool => $result->passed))->toBeTrue();
+});
+
+it('fails with no enrolled urls when automatic generation is enabled', function (): void {
+    $results = FrontendOptimizerHealthCheck::runDiagnostics();
+    $artifactCheck = $results->first(static fn (DoctorCheckResultData $result): bool => $result->id === 'frontend-optimizer.artifact-state.empty');
+
+    expect($artifactCheck)->toBeInstanceOf(DoctorCheckResultData::class)
+        ->and($artifactCheck?->passed)->toBeFalse()
+        ->and(FrontendOptimizerHealthCheck::passed())->toBeFalse();
 });
 
 it('fails the renderer binding check when the default renderer is bound', function (): void {

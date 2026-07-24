@@ -64,11 +64,13 @@
             "class": "Capell\\FrontendOptimizer\\Manifest\\FrontendOptimizerConsoleCommandsContribution",
             "commands": [
                 "capell:frontend-optimizer:generate-critical-css",
-                "capell:frontend-optimizer:prune-profiles"
+                "capell:frontend-optimizer:prune-profiles",
+                "capell:frontend-optimizer:status"
             ],
             "commandClasses": [
                 "Capell\\FrontendOptimizer\\Console\\Commands\\GenerateCriticalCssArtifactsCommand",
-                "Capell\\FrontendOptimizer\\Console\\Commands\\PruneRenderProfilesCommand"
+                "Capell\\FrontendOptimizer\\Console\\Commands\\PruneRenderProfilesCommand",
+                "Capell\\FrontendOptimizer\\Console\\Commands\\StatusCriticalCssArtifactsCommand"
             ]
         },
         {
@@ -76,6 +78,12 @@
             "class": "Capell\\FrontendOptimizer\\Manifest\\FrontendOptimizerRetentionScheduleContribution",
             "command": "capell:frontend-optimizer:prune-profiles",
             "frequency": "daily"
+        },
+        {
+            "type": "scheduled-job",
+            "class": "Capell\\FrontendOptimizer\\Manifest\\FrontendOptimizerRecoveryScheduleContribution",
+            "command": "capell:frontend-optimizer:status --repair",
+            "frequency": "everyFiveMinutes"
         },
         {
             "type": "setting",
@@ -87,6 +95,21 @@
             "type": "health-check",
             "class": "Capell\\FrontendOptimizer\\Manifest\\FrontendOptimizerHealthContribution",
             "checkClass": "Capell\\FrontendOptimizer\\Health\\FrontendOptimizerHealthCheck"
+        },
+        {
+            "type": "migration",
+            "class": "Capell\\FrontendOptimizer\\Manifest\\FrontendOptimizerMigrationsContribution",
+            "tables": [
+                "frontend_critical_css_artifacts",
+                "frontend_render_profiles",
+                "frontend_optimization_runs"
+            ],
+            "migrationFiles": [
+                "2026_05_10_190851_01_create_frontend_optimizer_tables",
+                "2026_07_10_000002_encrypt_frontend_optimizer_run_messages",
+                "2026_07_13_000001_create_frontend_critical_css_artifacts_table",
+                "2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts"
+            ]
         }
     ],
     "database": {
@@ -102,7 +125,7 @@
         "install": null,
         "setup": null,
         "demo": null,
-        "doctor": null,
+        "doctor": "capell:frontend-optimizer:status",
         "prune": "capell:frontend-optimizer:prune-profiles",
         "generateCriticalCss": "capell:frontend-optimizer:generate-critical-css"
     },

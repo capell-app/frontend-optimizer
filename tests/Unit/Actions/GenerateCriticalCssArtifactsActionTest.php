@@ -11,7 +11,6 @@ use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\CriticalCssFailureRedactor;
-use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Illuminate\Support\Facades\Storage;
 
 it('generates missing critical css artifacts synchronously and verifies the output', function (): void {
@@ -24,7 +23,7 @@ it('generates missing critical css artifacts synchronously and verifies the outp
         public function generate(FrontendCriticalCssArtifact $artifact): string
         {
             $path = 'capell/frontend-optimizer/critical-css/' . $artifact->hash . '.css';
-            Storage::disk('local')->put($path, 'body{color:#111}');
+            putGeneratedCriticalCssFixture($path);
 
             return $path;
         }
@@ -32,8 +31,6 @@ it('generates missing critical css artifacts synchronously and verifies the outp
     app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
 
     $action = new GenerateCriticalCssArtifactsAction(
-        app('filesystem'),
-        app(CriticalCssSettings::class),
         app(CriticalCssFailureRedactor::class),
     );
 
@@ -73,8 +70,6 @@ it('fails verification for missing and oversized generated files without regener
     app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
 
     $action = new GenerateCriticalCssArtifactsAction(
-        app('filesystem'),
-        app(CriticalCssSettings::class),
         app(CriticalCssFailureRedactor::class),
     );
 
@@ -85,7 +80,8 @@ it('fails verification for missing and oversized generated files without regener
         ->and($result->verifiedArtifacts)->toBe(0)
         ->and($result->failures)->toHaveCount(2)
         ->and($result->failures[0])->toContain('missing-file')
-        ->and($result->failures[1])->toContain('20 byte inline limit');
+        ->and($result->failures[1])->toContain('oversize')
+        ->and($result->failures[1])->toContain('/20 emitted bytes');
 });
 
 /**
@@ -100,7 +96,13 @@ function criticalCssGenerationFixture(
         'critical_css_path' => $path,
         'hash' => $hash,
         'scope' => OptimizationScope::Layout->value,
-        'signature' => ['assets' => [], 'urls' => ['https://example.test/']],
+        'signature' => ['assets' => [[
+            'critical_eligible' => true,
+            'kind' => 'css',
+            'loading_strategy' => 'deferred',
+            'path' => '/build/frontend.css',
+            'slot' => 'above_fold',
+        ]], 'urls' => ['https://example.test/']],
         'status' => $status->value,
     ]);
     $profile = FrontendRenderProfile::query()->create([
@@ -113,6 +115,20 @@ function criticalCssGenerationFixture(
     ]);
 
     return [$artifact, $profile];
+}
+
+function putGeneratedCriticalCssFixture(string $path): void
+{
+    $css = 'body{color:#111}' . str_repeat('/* validated capture */', 16);
+    Storage::disk('local')->put($path, $css);
+    Storage::disk('local')->put($path . '.json', json_encode([
+        'expected_stylesheet_paths' => ['/build/frontend.css'],
+        'activated_stylesheet_paths' => ['/build/frontend.css'],
+        'readable_stylesheet_paths' => ['/build/frontend.css'],
+        'stylesheet_rule_count' => 100,
+        'output_bytes' => strlen($css),
+        'output_sha256' => hash('sha256', $css),
+    ], JSON_THROW_ON_ERROR));
 }
 
 function bindCriticalCssGenerationSettings(int $maxInlineCssBytes): void

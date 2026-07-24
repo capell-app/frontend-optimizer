@@ -11,6 +11,7 @@ import {
  * maps this code onto a terminal failure so the queue stops retrying.
  */
 const UNREACHABLE_TARGET_EXIT_CODE = 65
+const terminateProcess = process.exit.bind(process)
 
 class UnreachableTargetError extends Error {}
 
@@ -34,6 +35,13 @@ const eligibleStylesheetPaths = Array.isArray(payload.eligible_stylesheet_paths)
           (path) => typeof path === 'string' && path.length > 0,
       )
     : []
+const expectedStylesheetPaths = eligibleStylesheetPaths.map((path) => {
+    try {
+        return new URL(path, 'http://localhost').pathname
+    } catch {
+        return path
+    }
+})
 const renderOptions =
     payload.render_options &&
     typeof payload.render_options === 'object' &&
@@ -96,6 +104,9 @@ const browser = await chromium.launch({
     ],
 })
 const criticalRuleOccurrences = []
+const activatedStylesheetPaths = new Set()
+const readableStylesheetPaths = new Set()
+let readableStylesheetRuleCount = 0
 let successfulCaptures = 0
 const captures = targets.map((target) => ({ target }))
 const wait = (milliseconds) =>
@@ -249,7 +260,7 @@ const capture = async ({ target }) => {
         )
     }
 
-    const activatedStylesheetPaths = await page.evaluate((stylesheetPaths) => {
+    const activatedPaths = await page.evaluate((stylesheetPaths) => {
         const normalizePath = (path) => {
             try {
                 return new URL(path, window.location.href).pathname
@@ -282,9 +293,15 @@ const capture = async ({ target }) => {
         }
 
         return links.map((link) => normalizePath(link.href))
-    }, eligibleStylesheetPaths)
+    }, expectedStylesheetPaths)
 
-    for (const stylesheetPath of activatedStylesheetPaths) {
+    if (expectedStylesheetPaths.length > 0 && activatedPaths.length === 0) {
+        throw new Error(
+            'Expected eligible stylesheet was absent from the rendered document.',
+        )
+    }
+
+    for (const stylesheetPath of activatedPaths) {
         await page.waitForFunction(
             (path) =>
                 Array.from(document.styleSheets).some((stylesheet) => {
@@ -310,6 +327,42 @@ const capture = async ({ target }) => {
             stylesheetPath,
         )
     }
+
+    const readableStylesheets = await page.evaluate((stylesheetPaths) => {
+        const expected = new Set(stylesheetPaths)
+
+        return Array.from(document.styleSheets)
+            .filter((stylesheet) => stylesheet.href)
+            .map((stylesheet) => {
+                const path = new URL(stylesheet.href, window.location.href)
+                    .pathname
+
+                if (!expected.has(path)) {
+                    return null
+                }
+
+                try {
+                    return { path, ruleCount: stylesheet.cssRules.length }
+                } catch {
+                    return { path, ruleCount: 0 }
+                }
+            })
+            .filter(
+                (stylesheet) => stylesheet !== null && stylesheet.ruleCount > 0,
+            )
+    }, activatedPaths)
+
+    if (readableStylesheets.length !== activatedPaths.length) {
+        throw new Error(
+            'An activated eligible stylesheet could not be read through CSSOM.',
+        )
+    }
+
+    activatedPaths.forEach((path) => activatedStylesheetPaths.add(path))
+    readableStylesheets.forEach(({ path, ruleCount }) => {
+        readableStylesheetPaths.add(path)
+        readableStylesheetRuleCount += ruleCount
+    })
 
     await page.evaluate(
         () =>
@@ -866,7 +919,7 @@ try {
         await browser.close()
         console.error(error.message)
 
-        process.exit(UNREACHABLE_TARGET_EXIT_CODE)
+        terminateProcess(UNREACHABLE_TARGET_EXIT_CODE)
     }
 
     throw error
@@ -933,3 +986,25 @@ if (outputRules.length === 0) {
 }
 
 await fs.writeFile(outputPath, output)
+await fs.writeFile(
+    `${outputPath}.json`,
+    `${JSON.stringify(
+        {
+            expected_stylesheet_paths: expectedStylesheetPaths,
+            activated_stylesheet_paths: Array.from(
+                activatedStylesheetPaths,
+            ).sort(),
+            readable_stylesheet_paths: Array.from(
+                readableStylesheetPaths,
+            ).sort(),
+            stylesheet_rule_count: readableStylesheetRuleCount,
+            output_bytes: Buffer.byteLength(output, 'utf8'),
+            output_sha256: (await import('node:crypto'))
+                .createHash('sha256')
+                .update(output)
+                .digest('hex'),
+        },
+        null,
+        2,
+    )}\n`,
+)

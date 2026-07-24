@@ -36,6 +36,14 @@ it('activates the full eligible stylesheet before replacing an existing artifact
         ->toContain('style.remove()');
 });
 
+it('records canonical stylesheet paths when generation receives absolute asset urls', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    expect($source)
+        ->toContain("new URL(path, 'http://localhost').pathname")
+        ->toContain('expected_stylesheet_paths: expectedStylesheetPaths');
+});
+
 it('requires complete non-empty captures and permits only validated asset origins', function (): void {
     $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
 

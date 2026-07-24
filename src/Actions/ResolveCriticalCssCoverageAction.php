@@ -116,9 +116,6 @@ final class ResolveCriticalCssCoverageAction
                     'pageable_type' => $pageable->getMorphClass(),
                     'layout_id' => $pageable->getAttribute('layout_id'),
                     'canonical' => $this->isCanonicalRepresentative($pageable),
-                    'updated_at' => $pageable->getAttribute('updated_at') instanceof CarbonInterface
-                        ? $pageable->getAttribute('updated_at')->toISOString()
-                        : null,
                     'unique' => $this->usesUniqueArtifact($pageable),
                     'url' => $url,
                 ];
@@ -134,7 +131,6 @@ final class ResolveCriticalCssCoverageAction
         $candidates = $candidates->map(function (array $candidate) use ($layouts): array {
             $layoutId = $candidate['layout_id'];
             $layout = is_int($layoutId) || is_string($layoutId) ? $layouts->get($layoutId) : null;
-            $candidate['layout_updated_at'] = $layout?->updated_at?->toISOString();
             $candidate['render_shape'] = $this->renderShape($candidate['pageable_type'], $layout);
 
             return $candidate;
@@ -172,11 +168,9 @@ final class ResolveCriticalCssCoverageAction
             fingerprint: $coverage
                 ->map(static fn (array $candidate): array => [
                     'layout_id' => is_numeric($candidate['layout_id']) ? (int) $candidate['layout_id'] : null,
-                    'layout_updated_at' => is_string($candidate['layout_updated_at']) ? $candidate['layout_updated_at'] : null,
                     'pageable_id' => is_numeric($candidate['pageable_id']) ? (int) $candidate['pageable_id'] : null,
                     'pageable_type' => (string) $candidate['pageable_type'],
                     'render_shape' => (string) $candidate['render_shape'],
-                    'updated_at' => is_string($candidate['updated_at']) ? $candidate['updated_at'] : null,
                     'url' => (string) $candidate['url'],
                 ])
                 ->all(),

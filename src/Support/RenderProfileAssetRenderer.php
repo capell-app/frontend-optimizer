@@ -4,38 +4,55 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Support;
 
+use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactStateAction;
+use Capell\FrontendOptimizer\Actions\WarnBlockingCriticalCssFallbackAction;
+use Capell\FrontendOptimizer\Data\CriticalCssArtifactStateData;
 use Capell\FrontendOptimizer\Enums\AssetKind;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
+use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Contracts\Filesystem\Factory;
 use Illuminate\Support\HtmlString;
 
 class RenderProfileAssetRenderer
 {
-    private const string STABILITY_RESET_CSS = 'body { margin: 0; }';
-
     public function __construct(
         private readonly Factory $filesystems,
         private readonly CriticalCssSettings $criticalCssSettings,
+        private readonly CriticalCssArtifactValidator $artifactValidator,
+        private readonly CriticalCssInlineFormatter $criticalCssInlineFormatter,
     ) {}
 
     public function render(FrontendRenderProfile $profile): HtmlString
     {
         $html = [];
         $hasInlineCriticalCss = false;
+        $criticalCssState = ResolveCriticalCssArtifactStateAction::run(
+            $profile->critical_css_path,
+            $profile->status,
+            $profile->signature,
+        );
 
         foreach ($this->resourceHintsFromProfile($profile) as $hint) {
             $html[] = $this->renderResourceHint($hint);
         }
 
-        if ($this->shouldInlineCriticalCss($profile)) {
+        if ($this->shouldInlineCriticalCss($profile, $criticalCssState)) {
             $hasInlineCriticalCss = true;
-            $html[] = '<style data-critical-css>' . $this->escapeStyleContents($this->criticalCssContents($profile)) . '</style>';
+            $digest = $this->artifactValidator->digest((string) $profile->critical_css_path);
+            $html[] = '<style data-critical-css data-critical-css-digest="' . $this->escape((string) $digest) . '">' . $this->criticalCssContents($profile) . '</style>';
         }
 
         $assetHtml = [];
+        $servesBlockingFallback = false;
         foreach ($this->assetsFromProfile($profile) as $asset) {
+            $servesBlockingFallback = $servesBlockingFallback
+                || $this->shouldBlockUntilCriticalCssExists($asset, $hasInlineCriticalCss);
             $assetHtml[] = $this->renderAsset($asset, $hasInlineCriticalCss);
+        }
+
+        if ($servesBlockingFallback && $this->profileExpectsCriticalCss($profile)) {
+            WarnBlockingCriticalCssFallbackAction::run($profile, $criticalCssState);
         }
 
         $html = [...$html, ...$assetHtml];
@@ -90,8 +107,10 @@ class RenderProfileAssetRenderer
             ->implode(' ') . '>';
     }
 
-    private function shouldInlineCriticalCss(FrontendRenderProfile $profile): bool
-    {
+    private function shouldInlineCriticalCss(
+        FrontendRenderProfile $profile,
+        CriticalCssArtifactStateData $state,
+    ): bool {
         if (! $this->profileEnablesCriticalCss($profile->signature)) {
             return false;
         }
@@ -100,15 +119,7 @@ class RenderProfileAssetRenderer
             return false;
         }
 
-        if (! is_string($profile->critical_css_path) || $profile->critical_css_path === '') {
-            return false;
-        }
-
-        if (! $this->filesystems->disk('local')->exists($profile->critical_css_path)) {
-            return false;
-        }
-
-        return strlen((string) $this->filesystems->disk('local')->get($profile->critical_css_path)) <= $this->profileMaxInlineCssBytes($profile->signature);
+        return $state->state === CriticalCssArtifactState::Exists;
     }
 
     /** @param array<array-key, mixed> $signature */
@@ -123,14 +134,10 @@ class RenderProfileAssetRenderer
         return ! is_array($criticalCss) || ($criticalCss['enabled'] ?? true) === true;
     }
 
-    /** @param array<array-key, mixed> $signature */
-    private function profileMaxInlineCssBytes(array $signature): int
+    private function profileExpectsCriticalCss(FrontendRenderProfile $profile): bool
     {
-        $criticalCss = $signature['critical_css'] ?? null;
-        $maxInlineCssBytes = is_array($criticalCss) ? ($criticalCss['max_inline_css_bytes'] ?? 20000) : 20000;
-        $validatedMaxInlineCssBytes = filter_var($maxInlineCssBytes, FILTER_VALIDATE_INT);
-
-        return max(1, $validatedMaxInlineCssBytes === false ? 20000 : $validatedMaxInlineCssBytes);
+        return $this->profileEnablesCriticalCss($profile->signature)
+            && ! $this->criticalCssSettings->profileDisablesCriticalCss($profile->signature);
     }
 
     /**
@@ -283,11 +290,6 @@ class RenderProfileAssetRenderer
         return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
     }
 
-    private function escapeStyleContents(string $value): string
-    {
-        return str_ireplace('</style', '<\\/style', $value);
-    }
-
     /**
      * @param  array<array-key, mixed>  $values
      * @return array<string, mixed>
@@ -317,23 +319,8 @@ class RenderProfileAssetRenderer
 
     private function criticalCssContents(FrontendRenderProfile $profile): string
     {
-        return self::STABILITY_RESET_CSS . PHP_EOL . $this->sanitizeInlineCriticalCss(
+        return $this->criticalCssInlineFormatter->format(
             (string) $this->filesystems->disk('local')->get((string) $profile->critical_css_path),
         );
-    }
-
-    private function sanitizeInlineCriticalCss(string $css): string
-    {
-        $css = preg_replace(
-            '/\s*\.\\\\@container,\s*\.\\\\\[container-type\\\\:inline-size\\\\\]\s*\{\s*container-type:\s*inline-size;\s*\}/',
-            '',
-            $css,
-        ) ?? $css;
-
-        return preg_replace(
-            '/\s+and\s+\(not\s+\(margin-trim:\s*inline\)\)/',
-            ' and (not (color:rgb(from red r g b)))',
-            $css,
-        ) ?? $css;
     }
 }

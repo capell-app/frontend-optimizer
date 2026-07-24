@@ -3,6 +3,26 @@
 declare(strict_types=1);
 
 return [
+    'artifact_state' => [
+        'empty_disabled' => 'Critical CSS automatic generation is disabled, so no public URLs are expected to be enrolled.',
+        'empty_failed' => 'Critical CSS automatic generation is enabled, but no public URLs have enrolled for generation.',
+        'empty_label' => 'Frontend Optimizer public URL artifacts',
+        'failed' => 'State: :state. Bytes: :bytes/:limit. Attempts: :attempts. Next attempt: :next. Retry exhausted: :exhausted.',
+        'label' => 'Critical CSS for :url',
+        'passed' => 'A validated :bytes byte artifact exists after :attempts generation attempt(s).',
+        'remediation' => 'Run capell:frontend-optimizer:status --repair, confirm the queue worker is running, and inspect the reported attempt/backoff state.',
+    ],
+    'values' => [
+        'no' => 'no',
+        'not_scheduled' => 'not scheduled',
+        'yes' => 'yes',
+    ],
+    'artifact_storage' => [
+        'failed' => 'Critical CSS artifact or render profile storage is missing.',
+        'label' => 'Frontend Optimizer artifact storage',
+        'passed' => 'Critical CSS artifact and render profile storage is available.',
+        'remediation' => 'Run the Capell migrations before checking or repairing critical CSS artifacts.',
+    ],
     'critical_css_storage' => [
         'failed' => 'The local storage disk is not writable for generated critical CSS.',
         'label' => 'Frontend Optimizer critical CSS storage',

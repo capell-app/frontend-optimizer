@@ -13,9 +13,11 @@ use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 function frontendOptimizerManifestPath(FrontendRenderProfile $profile): string
@@ -51,6 +53,7 @@ it('prepares a render profile and dispatches critical css generation when missin
             && ! str_contains(serialize($job), 'https://example.test/landing'),
     );
     expect($profile->status)->toBe(OptimizationStatus::Queued->value);
+    expect($profile->criticalCssArtifact?->generation_attempts)->toBe(1);
 });
 
 it('prepares a render profile when the application uses immutable dates', function (): void {
@@ -103,6 +106,30 @@ it('does not dispatch duplicate critical css jobs while a profile is already que
     Storage::disk('local')->assertMissing($manifestPath);
 });
 
+it('does not update selection recency when the current profile is prepared again', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+    $arguments = [
+        'scope' => OptimizationScope::Layout,
+        'context' => ['layout' => 'landing'],
+        'assetSets' => [
+            FrontendAssetSet::make()
+                ->css('hero', '/build/hero.css', AssetLoadingStrategy::Critical, criticalEligible: true),
+        ],
+        'url' => 'https://example.test/landing',
+    ];
+    $profile = PrepareRenderProfileAction::run(...$arguments);
+    $selectedAt = now()->subDay();
+    $profile->forceFill(['last_selected_at' => $selectedAt])->saveQuietly();
+    $persistedSelectedAt = $profile->refresh()->last_selected_at;
+
+    PrepareRenderProfileAction::run(...$arguments);
+
+    expect($profile->refresh()->last_selected_at?->getTimestamp())
+        ->toBe($persistedSelectedAt?->getTimestamp());
+});
+
 it('releases a generation claim when queue dispatch fails', function (): void {
     Storage::fake('local');
     config()->set('queue.default', 'database');
@@ -119,6 +146,8 @@ it('releases a generation claim when queue dispatch fails', function (): void {
     ))->toThrow(RuntimeException::class, 'Queue unavailable.');
 
     expect(FrontendCriticalCssArtifact::query()->sole()->status)->toBe(OptimizationStatus::Failed->value)
+        ->and(FrontendCriticalCssArtifact::query()->sole()->generation_attempts)->toBe(1)
+        ->and(FrontendCriticalCssArtifact::query()->sole()->next_generation_attempt_at)->not->toBeNull()
         ->and(FrontendRenderProfile::query()->sole()->status)->toBe(OptimizationStatus::Failed->value);
 });
 
@@ -164,6 +193,22 @@ it('does not dispatch generation from public rendering when the queue is synchro
 
     expect($profile->manifest)->toBeNull();
     Storage::disk('local')->assertMissing('capell/frontend-optimizer/manifests/' . $profile->hash . '.json');
+    Bus::assertNotDispatched(GenerateCriticalCssJob::class);
+});
+
+it('does not dispatch generation through a custom-named synchronous queue connection', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'critical-css-local');
+    config()->set('queue.connections.critical-css-local.driver', 'sync');
+
+    PrepareRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [FrontendAssetSet::make()->css('hero', '/build/hero.css', AssetLoadingStrategy::Critical)],
+        url: 'https://example.test/landing',
+    );
+
     Bus::assertNotDispatched(GenerateCriticalCssJob::class);
 });
 
@@ -262,4 +307,93 @@ it('shares a site critical css artifact across render profiles with different ja
         ->and(FrontendRenderProfile::query()->count())->toBe(2);
 
     Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
+});
+
+it('backs off failed artifacts and stops automatic retries after the configured maximum', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+    config()->set('capell-frontend-optimizer.generation_retry.max_attempts', 2);
+    $arguments = [
+        'scope' => OptimizationScope::PageUrl,
+        'context' => ['page' => ['id' => 10]],
+        'assetSets' => [FrontendAssetSet::make()->css('theme', '/build/theme.css', AssetLoadingStrategy::Critical, criticalEligible: true)],
+        'url' => 'https://example.test/backoff',
+    ];
+
+    $profile = PrepareRenderProfileAction::run(...$arguments);
+    $artifact = $profile->criticalCssArtifact;
+    throw_unless($artifact instanceof FrontendCriticalCssArtifact, RuntimeException::class);
+    $artifact->forceFill([
+        'status' => OptimizationStatus::Failed->value,
+        'next_generation_attempt_at' => now()->addHour(),
+    ])->save();
+
+    PrepareRenderProfileAction::run(...$arguments);
+    Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
+
+    $artifact->forceFill([
+        'generation_attempts' => 2,
+        'next_generation_attempt_at' => now()->subMinute(),
+        'status' => OptimizationStatus::Failed->value,
+    ])->save();
+    PrepareRenderProfileAction::run(...$arguments);
+
+    Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
+});
+
+it('keys artifacts from content inputs so timestamp churn is stable and a theme asset change is isolated', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+
+    $prepare = static fn (string $theme, string $asset, string $updatedAt): FrontendRenderProfile => PrepareRenderProfileAction::run(
+        scope: OptimizationScope::PageUrl,
+        context: [
+            'theme' => ['key' => $theme, 'updated_at' => $updatedAt],
+            'frontend_resource_plan' => hash('sha256', $asset),
+        ],
+        assetSets: [FrontendAssetSet::make()->css($theme, $asset, AssetLoadingStrategy::Critical, criticalEligible: true)],
+        url: 'https://example.test/' . $theme,
+    );
+
+    $themeA = $prepare('theme-a', '/build/theme-a.111.css', '2026-07-22T10:00:00Z');
+    $themeB = $prepare('theme-b', '/build/theme-b.111.css', '2026-07-22T10:00:00Z');
+    $themeAAfterTimestampChurn = $prepare('theme-a', '/build/theme-a.111.css', '2026-07-22T11:00:00Z');
+    $themeAAfterAssetChange = $prepare('theme-a', '/build/theme-a.222.css', '2026-07-22T11:00:00Z');
+    $themeBAfterThemeAChange = $prepare('theme-b', '/build/theme-b.111.css', '2026-07-22T11:00:00Z');
+
+    expect($themeAAfterTimestampChurn->critical_css_artifact_id)->toBe($themeA->critical_css_artifact_id)
+        ->and($themeAAfterAssetChange->critical_css_artifact_id)->not->toBe($themeA->critical_css_artifact_id)
+        ->and($themeBAfterThemeAChange->critical_css_artifact_id)->toBe($themeB->critical_css_artifact_id)
+        ->and(FrontendCriticalCssArtifact::query()->count())->toBe(3);
+});
+
+it('does not update an unchanged render profile on each render', function (): void {
+    Storage::fake('local');
+    config()->set('queue.default', 'sync');
+    $arguments = [
+        'scope' => OptimizationScope::Layout,
+        'context' => ['layout' => 'stable'],
+        'assetSets' => [FrontendAssetSet::make()->css('site', '/build/site.css', AssetLoadingStrategy::Critical)],
+        'url' => 'https://example.test/stable',
+    ];
+
+    $profile = PrepareRenderProfileAction::run(...$arguments);
+    $updatedAt = $profile->getAttribute('updated_at');
+    $this->travel(1)->second();
+    $writeQueries = [];
+    DB::listen(function (QueryExecuted $query) use (&$writeQueries): void {
+        $sql = strtolower($query->sql);
+
+        if (str_contains($sql, 'frontend_render_profiles') && (str_starts_with($sql, 'insert ') || str_starts_with($sql, 'update '))) {
+            $writeQueries[] = $query->sql;
+        }
+    });
+
+    $sameProfile = PrepareRenderProfileAction::run(...$arguments);
+
+    expect($sameProfile->getKey())->toBe($profile->getKey())
+        ->and($sameProfile->getAttribute('updated_at'))->toEqual($updatedAt)
+        ->and($writeQueries)->toBe([]);
 });

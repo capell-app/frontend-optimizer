@@ -18,6 +18,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property array<array-key, mixed> $signature
  * @property string|null $critical_css_path
  * @property string $status
+ * @property int $generation_attempts
+ * @property CarbonInterface|null $last_generation_attempt_at
+ * @property CarbonInterface|null $next_generation_attempt_at
  * @property CarbonInterface|null $generated_at
  * @property CarbonInterface|null $updated_at
  */
@@ -29,8 +32,11 @@ final class FrontendCriticalCssArtifact extends Model
     protected $fillable = [
         'critical_css_path',
         'generated_at',
+        'generation_attempts',
         'hash',
         'label',
+        'last_generation_attempt_at',
+        'next_generation_attempt_at',
         'scope',
         'signature',
         'status',
@@ -38,6 +44,9 @@ final class FrontendCriticalCssArtifact extends Model
 
     protected $casts = [
         'generated_at' => 'datetime',
+        'generation_attempts' => 'integer',
+        'last_generation_attempt_at' => 'datetime',
+        'next_generation_attempt_at' => 'datetime',
         'signature' => 'array',
     ];
 

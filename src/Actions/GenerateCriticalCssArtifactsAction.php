@@ -5,13 +5,10 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Data\GenerateCriticalCssArtifactsResultData;
-use Capell\FrontendOptimizer\Enums\OptimizationStatus;
+use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CriticalCssFailureRedactor;
-use Capell\FrontendOptimizer\Support\CriticalCssSettings;
-use Illuminate\Contracts\Filesystem\Factory;
-use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
@@ -24,8 +21,6 @@ final class GenerateCriticalCssArtifactsAction
     use AsObject;
 
     public function __construct(
-        private readonly Factory $filesystems,
-        private readonly CriticalCssSettings $settings,
         private readonly CriticalCssFailureRedactor $failureRedactor,
     ) {}
 
@@ -92,30 +87,19 @@ final class GenerateCriticalCssArtifactsAction
 
     private function validationFailure(FrontendCriticalCssArtifact $artifact): ?string
     {
-        if ($artifact->status !== OptimizationStatus::Generated->value) {
-            return $this->failure($artifact, sprintf('has status [%s]', $artifact->status));
-        }
+        $state = ResolveCriticalCssArtifactStateAction::run(
+            $artifact->critical_css_path,
+            $artifact->status,
+            $artifact->signature,
+        );
 
-        if (! is_string($artifact->critical_css_path) || $artifact->critical_css_path === '') {
-            return $this->failure($artifact, 'has no generated CSS path');
-        }
-
-        /** @var FilesystemAdapter $disk */
-        $disk = $this->filesystems->disk('local');
-
-        if (! $disk->exists($artifact->critical_css_path)) {
-            return $this->failure($artifact, 'generated CSS file is missing');
-        }
-
-        if (trim((string) $disk->get($artifact->critical_css_path)) === '') {
-            return $this->failure($artifact, 'generated CSS file is empty');
-        }
-
-        $bytes = $disk->size($artifact->critical_css_path);
-        $limit = $this->settings->maxInlineCssBytes();
-
-        if ($bytes > $limit) {
-            return $this->failure($artifact, sprintf('generated CSS is %d bytes and exceeds the %d byte inline limit', $bytes, $limit));
+        if ($state->state !== CriticalCssArtifactState::Exists) {
+            return $this->failure($artifact, sprintf(
+                'generated CSS is %s (%s/%d emitted bytes)',
+                $state->state->value,
+                $state->bytes === null ? 'unknown' : (string) $state->bytes,
+                $state->maxBytes,
+            ));
         }
 
         return null;

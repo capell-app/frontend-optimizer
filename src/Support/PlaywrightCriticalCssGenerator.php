@@ -25,7 +25,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
      * Exit code the generator script uses for targets that can never be
      * captured. Kept in sync with resources/js/generate-critical-css.mjs.
      */
-    private const UNREACHABLE_TARGET_EXIT_CODE = 65;
+    private const int UNREACHABLE_TARGET_EXIT_CODE = 65;
 
     public function __construct(
         private readonly Factory $filesystems,
@@ -92,6 +92,11 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
 
         throw_unless($localDisk->exists($criticalCssPath), RuntimeException::class, 'Playwright critical CSS generation did not create an output file.');
         throw_if(trim((string) $localDisk->get($criticalCssPath)) === '', RuntimeException::class, 'Playwright critical CSS generation created an empty output file.');
+        throw_unless(
+            app(CriticalCssArtifactValidator::class)->validates($criticalCssPath, $this->eligibleStylesheetPaths($artifact)),
+            RuntimeException::class,
+            'Playwright critical CSS generation created an invalid capture artifact.',
+        );
 
         return $criticalCssPath;
     }

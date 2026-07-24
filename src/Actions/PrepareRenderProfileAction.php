@@ -8,13 +8,8 @@ use Capell\FrontendOptimizer\Data\FrontendResourceHintData;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
-use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
-use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
-use DateTimeInterface;
-use Illuminate\Contracts\Filesystem\Factory;
-use Illuminate\Database\Eloquent\Builder;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Throwable;
@@ -26,11 +21,6 @@ class PrepareRenderProfileAction
 {
     use AsFake;
     use AsObject;
-
-    public function __construct(
-        private readonly Factory $filesystems,
-        private readonly CriticalCssSettings $criticalCssSettings,
-    ) {}
 
     /**
      * @param  array<string, mixed>  $context
@@ -69,10 +59,14 @@ class PrepareRenderProfileAction
             'critical_css_path' => $artifact->critical_css_path,
             'generated_at' => $artifact->generated_at,
             'status' => $artifact->status,
-        ])->save();
+        ]);
+
+        if ($profile->isDirty()) {
+            $profile->save();
+        }
         $profile->setRelation('criticalCssArtifact', $artifact);
 
-        if ($this->shouldDispatchGeneration($profile, $artifact) && $this->claimGeneration($artifact)) {
+        if (ClaimCriticalCssGenerationAction::run($artifact, $profile)) {
             $manifestPath = StoreRenderProfileManifestAction::run($profileData);
             $profile->forceFill([
                 'manifest' => ['path' => $manifestPath],
@@ -82,80 +76,12 @@ class PrepareRenderProfileAction
             try {
                 dispatch(new GenerateCriticalCssJob($artifact->id, $profile->id));
             } catch (Throwable $throwable) {
-                $this->releaseFailedClaim($artifact);
+                RecordCriticalCssGenerationFailureAction::run($artifact);
 
                 throw $throwable;
             }
         }
 
         return $profile;
-    }
-
-    private function shouldDispatchGeneration(
-        FrontendRenderProfile $profile,
-        FrontendCriticalCssArtifact $artifact,
-    ): bool {
-        if (! $this->criticalCssSettings->automaticGenerationEnabled()) {
-            return false;
-        }
-
-        if ($this->criticalCssSettings->profileDisablesCriticalCss($profile->signature)) {
-            return false;
-        }
-
-        if (config('queue.default') === 'sync') {
-            return false;
-        }
-
-        if (in_array($artifact->status, [OptimizationStatus::Queued->value, OptimizationStatus::Running->value], true)) {
-            return $artifact->updated_at?->lt($this->claimCutoff()) === true;
-        }
-
-        if (! is_string($artifact->critical_css_path) || $artifact->critical_css_path === '') {
-            return true;
-        }
-
-        if (! $this->filesystems->disk('local')->exists($artifact->critical_css_path)) {
-            return true;
-        }
-
-        return $artifact->status === OptimizationStatus::Failed->value;
-    }
-
-    private function claimGeneration(FrontendCriticalCssArtifact $artifact): bool
-    {
-        $claimed = FrontendCriticalCssArtifact::query()
-            ->whereKey($artifact->getKey())
-            ->where(function (Builder $query): void {
-                $query->whereNotIn('status', [
-                    OptimizationStatus::Queued->value,
-                    OptimizationStatus::Running->value,
-                ])->orWhere('updated_at', '<', $this->claimCutoff());
-            })
-            ->update([
-                'status' => OptimizationStatus::Queued->value,
-                'updated_at' => now(),
-            ]) === 1;
-
-        if ($claimed) {
-            $artifact->forceFill(['status' => OptimizationStatus::Queued->value]);
-            $artifact->renderProfiles()->update(['status' => OptimizationStatus::Queued->value]);
-        }
-
-        return $claimed;
-    }
-
-    private function releaseFailedClaim(FrontendCriticalCssArtifact $artifact): void
-    {
-        $artifact->forceFill(['status' => OptimizationStatus::Failed->value])->save();
-        $artifact->renderProfiles()->update(['status' => OptimizationStatus::Failed->value]);
-    }
-
-    private function claimCutoff(): DateTimeInterface
-    {
-        $configuredTimeout = config('capell-frontend-optimizer.generation_claim_timeout_seconds', 900);
-        $timeout = max(1, is_int($configuredTimeout) ? $configuredTimeout : 900);
-
-        return now()->subSeconds($timeout);
     }
 }

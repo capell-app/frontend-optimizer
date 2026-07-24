@@ -93,6 +93,58 @@ final class CriticalCssSettings
         return max(1, (int) $this->setting('max_inline_css_bytes', 20000));
     }
 
+    public function generationRetryMaxAttempts(): int
+    {
+        $attempts = config('capell-frontend-optimizer.generation_retry.max_attempts', 8);
+
+        return max(1, is_int($attempts) ? $attempts : 8);
+    }
+
+    public function generationRunsOnSyncQueue(): bool
+    {
+        if (! $this->automaticGenerationEnabled()) {
+            return false;
+        }
+
+        $connection = config('queue.default');
+
+        if (! is_string($connection)) {
+            return true;
+        }
+
+        return config(sprintf('queue.connections.%s.driver', $connection)) === 'sync';
+    }
+
+    public function generationRetryDelaySeconds(int $attempt): int
+    {
+        $configured = config('capell-frontend-optimizer.generation_retry.delays_seconds', [60, 300, 900, 3600]);
+        $delays = collect(is_array($configured) ? $configured : [])
+            ->filter(static fn (mixed $delay): bool => is_int($delay) && $delay > 0)
+            ->values();
+
+        if ($delays->isEmpty()) {
+            return 60;
+        }
+
+        $delay = $delays->get(min(max(1, $attempt) - 1, $delays->count() - 1));
+
+        return is_int($delay) ? $delay : 60;
+    }
+
+    public function blockingWarningTtlSeconds(): int
+    {
+        $seconds = config('capell-frontend-optimizer.blocking_warning_ttl_seconds', 3600);
+
+        return max(1, is_int($seconds) ? $seconds : 3600);
+    }
+
+    public function templateVersion(): string
+    {
+        $version = config('capell-frontend-optimizer.template_version', '1');
+
+        return is_string($version) && $version !== '' ? $version : '1';
+    }
+
     /** @return array<string, mixed> */
     public function signature(): array
     {
@@ -104,6 +156,7 @@ final class CriticalCssSettings
             'max_inline_css_bytes' => $this->maxInlineCssBytes(),
             'playwright_wait_strategy' => $this->playwrightWaitStrategy(),
             'profile_scope' => $this->scope()->value,
+            'template_version' => $this->templateVersion(),
             'viewports' => $this->viewports(),
         ];
     }

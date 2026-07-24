@@ -67,7 +67,7 @@ final class ResolveCriticalCssArtifactAction
 
         $signature = [
             'assets' => $stylesheets,
-            'context' => $this->normalize($context),
+            'context' => $this->normalizeContentContext($context),
             'critical_css' => $this->criticalCssSettings->signature(),
             'scope' => $scope->value,
             'urls' => $normalizedUrls,
@@ -97,6 +97,31 @@ final class ResolveCriticalCssArtifactAction
         if (! array_is_list($normalized)) {
             ksort($normalized);
         }
+
+        return $normalized;
+    }
+
+    /**
+     * Artifact identities must change with rendered content inputs, never with
+     * persistence timestamps that may move while the content remains identical.
+     *
+     * @param  array<string, mixed>  $context
+     * @return array<string, mixed>
+     */
+    private function normalizeContentContext(array $context): array
+    {
+        $content = [];
+
+        foreach ($context as $key => $value) {
+            if (in_array($key, ['site', 'layout', 'page', 'theme'], true) && is_array($value)) {
+                unset($value['updated_at']);
+            }
+
+            $content[$key] = $value;
+        }
+
+        /** @var array<string, mixed> $normalized */
+        $normalized = $this->normalize($content);
 
         return $normalized;
     }

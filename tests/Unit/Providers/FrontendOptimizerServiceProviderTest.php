@@ -20,6 +20,24 @@ use Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
+use Spatie\LaravelPackageTools\Package;
+
+it('registers the canonical migration filenames', function (): void {
+    $package = new Package;
+
+    (new FrontendOptimizerServiceProvider(app()))->configurePackage($package);
+
+    expect($package->migrationFileNames)->toBe([
+        '2026_05_10_190851_01_create_frontend_optimizer_tables',
+        '2026_07_10_000002_encrypt_frontend_optimizer_run_messages',
+        '2026_07_13_000001_create_frontend_critical_css_artifacts_table',
+        '2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts',
+    ]);
+
+    foreach ($package->migrationFileNames as $migrationFileName) {
+        expect(dirname(__DIR__, 3) . "/database/migrations/{$migrationFileName}.php")->toBeFile();
+    }
+});
 
 it('binds the required playwright generator', function (): void {
     expect(resolve(CriticalCssGenerator::class))->toBeInstanceOf(PlaywrightCriticalCssGenerator::class);
@@ -57,7 +75,8 @@ it('registers render profiles as frontend cache invalidation dependencies', func
     $plan = resolve(CacheInvalidationRegistry::class)->planForModel(FrontendRenderProfile::class);
 
     expect(collect($plan->rules)->contains(
-        fn (CacheInvalidationRule $rule): bool => $rule->kind === CacheInvalidationRule::KIND_FLUSH_FRONTEND_TAG,
+        fn (CacheInvalidationRule $rule): bool => $rule->kind === CacheInvalidationRule::KIND_INVALIDATE_PATTERN
+            && $rule->cacheKey === 'frontend-optimizer-*',
     ))->toBeTrue();
 });
 

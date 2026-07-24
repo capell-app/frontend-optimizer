@@ -8,6 +8,7 @@ use Capell\FrontendOptimizer\Data\PruneRenderProfilesResultData;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CriticalCssArtifactValidator;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -24,6 +25,7 @@ final class PruneRenderProfilesAction
 
     public function __construct(
         private readonly FilesystemFactory $filesystems,
+        private readonly CriticalCssArtifactValidator $artifactValidator,
     ) {}
 
     public function handle(int $retentionDays = 30, ?int $limit = null, bool $dryRun = false): PruneRenderProfilesResultData
@@ -57,6 +59,15 @@ final class PruneRenderProfilesAction
                     && $this->filesystems->disk('local')->exists($artifact->critical_css_path)) {
                     $this->filesystems->disk('local')->delete($artifact->critical_css_path);
                     $deletedFiles++;
+                }
+
+                if (is_string($artifact->critical_css_path)) {
+                    $captureManifestPath = $this->artifactValidator->manifestPath($artifact->critical_css_path);
+
+                    if ($this->filesystems->disk('local')->exists($captureManifestPath)) {
+                        $this->filesystems->disk('local')->delete($captureManifestPath);
+                        $deletedFiles++;
+                    }
                 }
 
                 $artifact->delete();

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Storage;
 
 it('records critical css generation runs for successful and failed profile updates', function (): void {
     $artifact = criticalCssArtifact('profile-success');
+    $artifact->forceFill(['generation_attempts' => 8])->save();
     $profile = FrontendRenderProfile::query()->create([
         'critical_css_artifact_id' => $artifact->getKey(),
         'hash' => 'profile-success',
@@ -31,6 +32,7 @@ it('records critical css generation runs for successful and failed profile updat
         public function generate(FrontendCriticalCssArtifact $artifact): string
         {
             expect($artifact->hash)->toBe('profile-success');
+            putActionCriticalCssFixture('capell/frontend-optimizer/critical-css/profile-success.css');
 
             return 'capell/frontend-optimizer/critical-css/profile-success.css';
         }
@@ -58,6 +60,7 @@ it('records critical css generation runs for successful and failed profile updat
         ->and($profile->critical_css_path)->toBe($path)
         ->and($profile->status)->toBe(OptimizationStatus::Generated->value)
         ->and($profile->generated_at)->not->toBeNull()
+        ->and($artifact->refresh()->generation_attempts)->toBe(0)
         ->and($run->status)->toBe(OptimizationStatus::Generated->value)
         ->and($run->message)->toBeNull()
         ->and($run->started_at)->not->toBeNull()
@@ -123,13 +126,51 @@ it('invalidates cached frontend output after successful generation', function ()
     {
         public function generate(FrontendCriticalCssArtifact $artifact): string
         {
-            return 'capell/frontend-optimizer/critical-css/' . $artifact->hash . '.css';
+            $path = 'capell/frontend-optimizer/critical-css/' . $artifact->hash . '.css';
+            putActionCriticalCssFixture($path);
+
+            return $path;
         }
     };
 
     runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator), $artifact, $profile);
 
     expect($invalidator->invalidations)->toBe(1);
+});
+
+it('marks generation failed when regenerated html cannot be invalidated', function (): void {
+    app()->instance(FrontendOutputCacheInvalidator::class, new class implements FrontendOutputCacheInvalidator
+    {
+        public function invalidateAll(): void
+        {
+            throw new RuntimeException('HTML cache unavailable.');
+        }
+    });
+
+    $artifact = criticalCssArtifact('profile-cache-failure');
+    $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
+        'hash' => 'profile-cache-failure',
+        'scope' => OptimizationScope::Layout->value,
+        'signature' => ['assets' => []],
+        'status' => OptimizationStatus::Pending->value,
+    ]);
+    $generator = new class implements CriticalCssGenerator
+    {
+        public function generate(FrontendCriticalCssArtifact $artifact): string
+        {
+            $path = 'capell/frontend-optimizer/critical-css/' . $artifact->hash . '.css';
+            putActionCriticalCssFixture($path);
+
+            return $path;
+        }
+    };
+
+    expect(fn (): string => runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator), $artifact, $profile))
+        ->toThrow(RuntimeException::class, 'HTML cache unavailable.');
+
+    expect($artifact->refresh()->status)->toBe(OptimizationStatus::Failed->value)
+        ->and($profile->refresh()->status)->toBe(OptimizationStatus::Failed->value);
 });
 
 it('redacts browser failure URLs and credentials before persisting a run message', function (): void {
@@ -167,7 +208,7 @@ it('redacts browser failure URLs and credentials before persisting a run message
 
 it('does not rerun a critical css job for a profile that already has generated css', function (): void {
     Storage::fake('local');
-    Storage::disk('local')->put('capell/frontend-optimizer/critical-css/profile-generated.css', 'body{color:#111}');
+    putActionCriticalCssFixture('capell/frontend-optimizer/critical-css/profile-generated.css');
 
     $artifact = criticalCssArtifact('profile-generated', OptimizationStatus::Generated, 'capell/frontend-optimizer/critical-css/profile-generated.css');
     $profile = FrontendRenderProfile::query()->create([
@@ -200,10 +241,62 @@ it('does not rerun a critical css job for a profile that already has generated c
     expect($profile->runs()->count())->toBe(0);
 });
 
+it('regenerates stale and oversize artifacts instead of accepting their existing files', function (string $hash, bool $validManifest, int $maxBytes): void {
+    Storage::fake('local');
+    $path = 'capell/frontend-optimizer/critical-css/' . $hash . '.css';
+    $css = str_repeat('.critical{display:block}', 20);
+    Storage::disk('local')->put($path, $css);
+
+    if ($validManifest) {
+        Storage::disk('local')->put($path . '.json', json_encode([
+            'expected_stylesheet_paths' => ['/build/frontend.css'],
+            'activated_stylesheet_paths' => ['/build/frontend.css'],
+            'readable_stylesheet_paths' => ['/build/frontend.css'],
+            'stylesheet_rule_count' => 100,
+            'output_bytes' => strlen($css),
+            'output_sha256' => hash('sha256', $css),
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    $artifact = criticalCssArtifact($hash, OptimizationStatus::Generated, $path);
+    $artifact->forceFill(['signature' => [
+        ...$artifact->signature,
+        'critical_css' => ['max_inline_css_bytes' => $maxBytes],
+    ]])->save();
+    $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
+        'critical_css_path' => $path,
+        'hash' => $hash,
+        'scope' => OptimizationScope::Layout->value,
+        'signature' => $artifact->signature,
+        'status' => OptimizationStatus::Generated->value,
+    ]);
+    $generator = new class implements CriticalCssGenerator
+    {
+        public int $calls = 0;
+
+        public function generate(FrontendCriticalCssArtifact $artifact): string
+        {
+            $this->calls++;
+            putActionCriticalCssFixture((string) $artifact->critical_css_path, str_repeat('.a{color:red}', 20));
+
+            return (string) $artifact->critical_css_path;
+        }
+    };
+
+    (new GenerateCriticalCssJob($artifact->id, $profile->id))
+        ->handle(new GenerateCriticalCssAction($generator));
+
+    expect($generator->calls)->toBe(1);
+})->with([
+    'stale manifest' => ['stale-existing', false, 1000],
+    'oversize artifact' => ['oversize-existing', true, 300],
+]);
+
 it('does not regenerate an artifact completed while another generator waited for its lock', function (): void {
     Storage::fake('local');
     $path = 'capell/frontend-optimizer/critical-css/profile-converged.css';
-    Storage::disk('local')->put($path, 'body{color:#111}');
+    putActionCriticalCssFixture($path);
 
     $artifact = criticalCssArtifact('profile-converged');
     $profile = FrontendRenderProfile::query()->create([
@@ -301,7 +394,37 @@ function criticalCssArtifact(
         'critical_css_path' => $path,
         'hash' => $hash,
         'scope' => OptimizationScope::Layout->value,
-        'signature' => ['assets' => [], 'urls' => ['https://example.test/']],
+        'signature' => ['assets' => [[
+            'critical_eligible' => true,
+            'kind' => 'css',
+            'loading_strategy' => 'deferred',
+            'path' => '/build/frontend.css',
+            'slot' => 'above_fold',
+        ]], 'urls' => ['https://example.test/']],
         'status' => $status->value,
     ]);
 }
+
+function putActionCriticalCssFixture(string $path, ?string $css = null): void
+{
+    $css ??= 'body{color:#111}' . str_repeat('/* validated capture */', 16);
+    Storage::disk('local')->put($path, $css);
+    Storage::disk('local')->put($path . '.json', json_encode([
+        'expected_stylesheet_paths' => ['/build/frontend.css'],
+        'activated_stylesheet_paths' => ['/build/frontend.css'],
+        'readable_stylesheet_paths' => ['/build/frontend.css'],
+        'stylesheet_rule_count' => 100,
+        'output_bytes' => strlen($css),
+        'output_sha256' => hash('sha256', $css),
+    ], JSON_THROW_ON_ERROR));
+}
+it('routes critical CSS generation through the configured bulk worker contract', function (): void {
+    config(['capell-frontend-optimizer.queue' => 'bulk']);
+
+    $job = new GenerateCriticalCssJob(42, 84);
+
+    expect($job->queue)->toBe('bulk')
+        ->and($job->tries)->toBe(3)
+        ->and($job->backoff)->toBe([30, 120])
+        ->and($job->retryUntil() > now())->toBeTrue();
+});

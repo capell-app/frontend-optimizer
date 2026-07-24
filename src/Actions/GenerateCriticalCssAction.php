@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
+use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Storage;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use RuntimeException;
@@ -47,11 +47,18 @@ class GenerateCriticalCssAction
     {
         $artifact->refresh();
 
-        if ($artifact->status === OptimizationStatus::Generated->value
-            && is_string($artifact->critical_css_path)
-            && $artifact->critical_css_path !== ''
-            && Storage::disk('local')->exists($artifact->critical_css_path)) {
-            return $artifact->critical_css_path;
+        if (ResolveCriticalCssArtifactStateAction::run(
+            $artifact->critical_css_path,
+            $artifact->status,
+            $artifact->signature,
+        )->state === CriticalCssArtifactState::Exists) {
+            $criticalCssPath = $artifact->critical_css_path;
+
+            if (! is_string($criticalCssPath)) {
+                throw new RuntimeException('Existing critical CSS artifact has no storage path.');
+            }
+
+            return $criticalCssPath;
         }
 
         $artifact->forceFill(['status' => OptimizationStatus::Running->value])->save();
@@ -66,10 +73,26 @@ class GenerateCriticalCssAction
 
         try {
             $criticalCssPath = $this->generator->generate($artifact);
+            $generatedState = ResolveCriticalCssArtifactStateAction::run(
+                $criticalCssPath,
+                OptimizationStatus::Generated->value,
+                $artifact->signature,
+            );
+
+            if ($generatedState->state !== CriticalCssArtifactState::Exists) {
+                throw new RuntimeException(sprintf(
+                    'Generated critical CSS is %s (%s/%d bytes).',
+                    $generatedState->state->value,
+                    $generatedState->bytes === null ? 'unknown' : (string) $generatedState->bytes,
+                    $generatedState->maxBytes,
+                ));
+            }
 
             $artifact->forceFill([
                 'critical_css_path' => $criticalCssPath,
                 'generated_at' => now(),
+                'generation_attempts' => 0,
+                'next_generation_attempt_at' => null,
                 'status' => OptimizationStatus::Generated->value,
             ])->save();
             $artifact->renderProfiles()->update([
@@ -83,10 +106,7 @@ class GenerateCriticalCssAction
 
             return $criticalCssPath;
         } catch (Throwable $throwable) {
-            $artifact->forceFill([
-                'status' => OptimizationStatus::Failed->value,
-            ])->save();
-            $artifact->renderProfiles()->update(['status' => OptimizationStatus::Failed->value]);
+            RecordCriticalCssGenerationFailureAction::run($artifact);
 
             $this->finishRun($run, OptimizationStatus::Failed, $this->redactFailureMessage($throwable->getMessage()));
 

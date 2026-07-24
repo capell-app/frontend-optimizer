@@ -14,6 +14,19 @@ return [
 
     'generation_claim_timeout_seconds' => 900,
 
+    'queue' => Env::get('CAPELL_FRONTEND_OPTIMIZER_QUEUE', 'default'),
+
+    'generation_retry' => [
+        'max_attempts' => 8,
+        'delays_seconds' => [60, 300, 900, 3600, 21600, 86400],
+    ],
+
+    'blocking_warning_ttl_seconds' => 3600,
+
+    // Bump this only when public template structure changes without changing
+    // the fingerprinted frontend asset plan.
+    'template_version' => '1',
+
     'critical_eligible_handles' => [
         'theme-foundation:css',
     ],
