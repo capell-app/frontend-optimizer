@@ -21,12 +21,26 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
     File::ensureDirectoryExists(dirname($scriptPath));
     File::put($scriptPath, <<<'JS_WRAP'
     import fs from 'node:fs/promises';
+    import { createHash } from 'node:crypto';
 
     const [payloadPath, outputPath] = process.argv.slice(2);
     const payload = JSON.parse(await fs.readFile(payloadPath, 'utf8'));
+    const css = '.hero { display: grid; }\n'.repeat(20);
     payload.playwright_browsers_path = process.env.PLAYWRIGHT_BROWSERS_PATH ?? null;
     await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, { recursive: true });
-    await fs.writeFile(outputPath, '.hero { display: grid; }\n');
+    await fs.writeFile(outputPath, css);
+    await fs.writeFile(`${outputPath}.json`, JSON.stringify({
+        expected_stylesheet_paths: payload.eligible_stylesheet_paths,
+        activated_stylesheet_paths: payload.eligible_stylesheet_paths,
+        readable_stylesheet_paths: payload.eligible_stylesheet_paths,
+        stylesheet_rule_count: 20,
+        truncated: false,
+        ranked_rule_count: 20,
+        output_rule_count: 20,
+        omitted_rule_count: 0,
+        output_bytes: Buffer.byteLength(css, 'utf8'),
+        output_sha256: createHash('sha256').update(css).digest('hex'),
+    }));
     await fs.writeFile(`${outputPath}.payload.json`, JSON.stringify(payload));
     JS_WRAP);
 
@@ -97,6 +111,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
         'wait_strategy' => 'domcontentloaded',
     ]);
     expect($payload['max_inline_css_bytes'])->toBe(100000);
+    expect($payload['inline_css_overhead_bytes'])->toBe(strlen("body { margin: 0; }\n"));
     expect($payload['playwright_browsers_path'])->toBe('/tmp/shared-playwright');
     putenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN');
 });
@@ -142,10 +157,25 @@ it('allows an explicitly enabled registered private target for local generation'
     File::ensureDirectoryExists(dirname($scriptPath));
     File::put($scriptPath, <<<'JS_WRAP'
     import fs from 'node:fs/promises';
+    import { createHash } from 'node:crypto';
 
-    const [, outputPath] = process.argv.slice(2);
+    const [payloadPath, outputPath] = process.argv.slice(2);
+    const payload = JSON.parse(await fs.readFile(payloadPath, 'utf8'));
+    const css = '.hero { display: grid; }\n'.repeat(20);
     await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, { recursive: true });
-    await fs.writeFile(outputPath, 'body{}\n');
+    await fs.writeFile(outputPath, css);
+    await fs.writeFile(`${outputPath}.json`, JSON.stringify({
+        expected_stylesheet_paths: payload.eligible_stylesheet_paths,
+        activated_stylesheet_paths: payload.eligible_stylesheet_paths,
+        readable_stylesheet_paths: payload.eligible_stylesheet_paths,
+        stylesheet_rule_count: 20,
+        truncated: false,
+        ranked_rule_count: 20,
+        output_rule_count: 20,
+        omitted_rule_count: 0,
+        output_bytes: Buffer.byteLength(css, 'utf8'),
+        output_sha256: createHash('sha256').update(css).digest('hex'),
+    }));
     JS_WRAP);
     config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
@@ -153,9 +183,9 @@ it('allows an explicitly enabled registered private target for local generation'
     SiteDomain::factory()->create(['domain' => '127.0.0.1', 'scheme' => 'http']);
 
     $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
-        scope: OptimizationScope::Site,
-        context: ['site' => 1],
-        assetSets: [],
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'private-target'],
+        assetSets: [playwrightCriticalCssAssetSet()],
         urls: ['http://127.0.0.1'],
     ));
 
@@ -168,10 +198,25 @@ it('uses an explicit private address when the registered hostname has no public 
     File::ensureDirectoryExists(dirname($scriptPath));
     File::put($scriptPath, <<<'JS_WRAP'
     import fs from 'node:fs/promises';
+    import { createHash } from 'node:crypto';
 
-    const [, outputPath] = process.argv.slice(2);
+    const [payloadPath, outputPath] = process.argv.slice(2);
+    const payload = JSON.parse(await fs.readFile(payloadPath, 'utf8'));
+    const css = '.hero { display: grid; }\n'.repeat(20);
     await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, { recursive: true });
-    await fs.writeFile(outputPath, 'body{}\n');
+    await fs.writeFile(outputPath, css);
+    await fs.writeFile(`${outputPath}.json`, JSON.stringify({
+        expected_stylesheet_paths: payload.eligible_stylesheet_paths,
+        activated_stylesheet_paths: payload.eligible_stylesheet_paths,
+        readable_stylesheet_paths: payload.eligible_stylesheet_paths,
+        stylesheet_rule_count: 20,
+        truncated: false,
+        ranked_rule_count: 20,
+        output_rule_count: 20,
+        omitted_rule_count: 0,
+        output_bytes: Buffer.byteLength(css, 'utf8'),
+        output_sha256: createHash('sha256').update(css).digest('hex'),
+    }));
     JS_WRAP);
     config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
@@ -180,9 +225,9 @@ it('uses an explicit private address when the registered hostname has no public 
     SiteDomain::factory()->create(['domain' => 'staging.example.invalid', 'scheme' => 'https']);
 
     $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
-        scope: OptimizationScope::Site,
-        context: ['site' => 1],
-        assetSets: [],
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'private-hostname-target'],
+        assetSets: [playwrightCriticalCssAssetSet()],
         urls: ['https://staging.example.invalid'],
     ));
 
@@ -207,4 +252,15 @@ function frontendOptimizerSupportNodeBinary(): string
     }
 
     return 'node';
+}
+
+function playwrightCriticalCssAssetSet(): FrontendAssetSet
+{
+    return FrontendAssetSet::make()->css(
+        handle: 'hero',
+        path: '/build/hero.css',
+        loadingStrategy: AssetLoadingStrategy::Critical,
+        slot: AssetSlot::AboveFold,
+        criticalEligible: true,
+    );
 }

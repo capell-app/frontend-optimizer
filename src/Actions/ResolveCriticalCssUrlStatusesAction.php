@@ -4,17 +4,16 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Actions;
 
-use Capell\Core\Models\PageUrl;
 use Capell\FrontendOptimizer\Data\CriticalCssUrlStatusData;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CanonicalPageUrlMatcher;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\RenderProfileSelectionKey;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
-use Throwable;
 
 /** @method static Collection<int, CriticalCssUrlStatusData> run() */
 final class ResolveCriticalCssUrlStatusesAction
@@ -22,10 +21,8 @@ final class ResolveCriticalCssUrlStatusesAction
     use AsFake;
     use AsObject;
 
-    /** @var array<string, list<string>> */
-    private array $currentPageUrls = [];
-
     public function __construct(
+        private readonly CanonicalPageUrlMatcher $canonicalPageUrlMatcher,
         private readonly CriticalCssSettings $criticalCssSettings,
         private readonly RenderProfileSelectionKey $selectionKey,
     ) {}
@@ -89,32 +86,11 @@ final class ResolveCriticalCssUrlStatusesAction
             return true;
         }
 
-        $cacheKey = (is_string($pageType) ? $pageType : '') . ':' . $pageId;
-
-        if (! array_key_exists($cacheKey, $this->currentPageUrls)) {
-            $query = PageUrl::query()
-                ->where('pageable_id', $pageId)
-                ->where('status', true)
-                ->whereNull('type');
-
-            if (is_string($pageType) && $pageType !== '') {
-                $query->where('pageable_type', $pageType);
-            }
-
-            $this->currentPageUrls[$cacheKey] = array_values($query->get()
-                ->map(function (PageUrl $pageUrl): ?string {
-                    try {
-                        return $this->normalizeUrl($pageUrl->fullUrl());
-                    } catch (Throwable) {
-                        return null;
-                    }
-                })
-                ->filter(static fn (?string $pageUrl): bool => is_string($pageUrl) && $pageUrl !== '')
-                ->values()
-                ->all());
+        if (! is_string($pageType) || $pageType === '') {
+            return false;
         }
 
-        return in_array($url, $this->currentPageUrls[$cacheKey], true);
+        return $this->canonicalPageUrlMatcher->matchesIdentity($pageId, $pageType, $url);
     }
 
     private function status(FrontendCriticalCssArtifact $artifact, string $url): CriticalCssUrlStatusData
@@ -152,24 +128,10 @@ final class ResolveCriticalCssUrlStatusesAction
 
         return array_values(collect($urls)
             ->filter(static fn (mixed $url): bool => is_string($url) && $url !== '')
-            ->map(fn (string $url): string => $this->normalizeUrl($url))
+            ->map(fn (string $url): string => $this->canonicalPageUrlMatcher->normalize($url))
             ->filter(static fn (string $url): bool => $url !== '')
             ->unique()
             ->values()
             ->all());
-    }
-
-    private function normalizeUrl(string $url): string
-    {
-        $parts = parse_url($url);
-
-        if (! is_array($parts) || ! is_string($parts['scheme'] ?? null) || ! is_string($parts['host'] ?? null)) {
-            return '';
-        }
-
-        $port = isset($parts['port']) ? ':' . $parts['port'] : '';
-        $path = is_string($parts['path'] ?? null) && $parts['path'] !== '/' ? rtrim($parts['path'], '/') : '';
-
-        return strtolower($parts['scheme']) . '://' . strtolower($parts['host']) . $port . $path;
     }
 }

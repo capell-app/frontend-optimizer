@@ -67,6 +67,19 @@ it('requires complete non-empty captures and permits only validated asset origin
         ->not->toContain('[401, 403, 404, 410].includes');
 });
 
+it('records deterministic whole-rule truncation metadata instead of rejecting an over-budget capture', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    expect($source)
+        ->toContain('Math.max(0, maxInlineCssBytes - inlineCssOverheadBytes)')
+        ->toContain('truncateCriticalCssRules(rankedRules, outputCssBudget)')
+        ->toContain('truncated,')
+        ->toContain('ranked_rule_count: rankedRuleCount')
+        ->toContain('output_rule_count: outputRuleCount')
+        ->toContain('omitted_rule_count: omittedRuleCount')
+        ->not->toContain('Generated critical CSS exceeds the configured');
+});
+
 it('continues canonical same origin requests without refetching an intercepted route', function (): void {
     $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
 

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Data\GenerateCriticalCssArtifactsResultData;
-use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CriticalCssFailureRedactor;
@@ -93,7 +92,7 @@ final class GenerateCriticalCssArtifactsAction
             $artifact->signature,
         );
 
-        if ($state->state !== CriticalCssArtifactState::Exists) {
+        if (! $state->state->isDeliverable()) {
             return $this->failure($artifact, sprintf(
                 'generated CSS is %s (%s/%d emitted bytes)',
                 $state->state->value,

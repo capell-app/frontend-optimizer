@@ -10,4 +10,10 @@ enum CriticalCssArtifactState: string
     case Missing = 'missing';
     case Oversize = 'oversize';
     case Stale = 'stale';
+    case Truncated = 'truncated';
+
+    public function isDeliverable(): bool
+    {
+        return in_array($this, [self::Exists, self::Truncated], true);
+    }
 }

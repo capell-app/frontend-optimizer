@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Data\PruneRenderProfilesResultData;
+use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CanonicalPageUrlMatcher;
 use Capell\FrontendOptimizer\Support\CriticalCssArtifactValidator;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 
@@ -24,6 +27,7 @@ final class PruneRenderProfilesAction
     use AsObject;
 
     public function __construct(
+        private readonly CanonicalPageUrlMatcher $canonicalPageUrlMatcher,
         private readonly FilesystemFactory $filesystems,
         private readonly CriticalCssArtifactValidator $artifactValidator,
     ) {}
@@ -33,10 +37,33 @@ final class PruneRenderProfilesAction
         $retentionDays = max(1, $retentionDays);
         $limit = $limit === null ? null : max(1, $limit);
         $cutoff = CarbonImmutable::now()->subDays($retentionDays);
-        $profiles = $this->profilesOlderThan($cutoff, $limit, $this->failedCutoff())->get();
+        $nonCanonicalProfiles = $this->nonCanonicalPageUrlProfiles();
+        $profiles = $limit === null ? $nonCanonicalProfiles : $nonCanonicalProfiles->take($limit);
+        $remainingLimit = $limit === null ? null : max(0, $limit - $profiles->count());
+
+        if ($remainingLimit === null || $remainingLimit > 0) {
+            $staleProfiles = $this->profilesOlderThan($cutoff, $remainingLimit, $this->failedCutoff())
+                ->when(
+                    $nonCanonicalProfiles->isNotEmpty(),
+                    static fn (Builder $query): Builder => $query->whereNotIn(
+                        'id',
+                        $nonCanonicalProfiles
+                            ->map(static fn (FrontendRenderProfile $profile): int => $profile->id)
+                            ->all(),
+                    ),
+                )
+                ->get();
+            $profiles = $profiles->concat($staleProfiles);
+        }
+
         $matchedProfiles = $profiles->count();
+        $matchedNonCanonicalProfiles = $profiles
+            ->filter(fn (FrontendRenderProfile $profile): bool => $this->isNonCanonicalPageUrlProfile($profile))
+            ->count();
         $deletedProfiles = 0;
+        $deletedNonCanonicalProfiles = 0;
         $deletedFiles = 0;
+        $candidateArtifactIds = [];
 
         if (! $dryRun) {
             foreach ($profiles as $profile) {
@@ -44,33 +71,31 @@ final class PruneRenderProfilesAction
                     continue;
                 }
 
+                $isNonCanonical = $this->isNonCanonicalPageUrlProfile($profile);
+
+                if ($profile->critical_css_artifact_id !== null) {
+                    $candidateArtifactIds[] = $profile->critical_css_artifact_id;
+                }
+
                 $deletedFiles += $this->deleteProfileFiles($profile);
                 $profile->delete();
                 $deletedProfiles++;
+
+                if ($isNonCanonical) {
+                    $deletedNonCanonicalProfiles++;
+                }
+            }
+
+            foreach ($this->orphanedArtifacts($candidateArtifactIds)->get() as $artifact) {
+                if ($artifact instanceof FrontendCriticalCssArtifact) {
+                    $deletedFiles += $this->deleteArtifact($artifact);
+                }
             }
 
             foreach ($this->orphanedArtifactsOlderThan($cutoff)->get() as $artifact) {
-                if (! $artifact instanceof FrontendCriticalCssArtifact) {
-                    continue;
+                if ($artifact instanceof FrontendCriticalCssArtifact) {
+                    $deletedFiles += $this->deleteArtifact($artifact);
                 }
-
-                if (is_string($artifact->critical_css_path)
-                    && $artifact->critical_css_path !== ''
-                    && $this->filesystems->disk('local')->exists($artifact->critical_css_path)) {
-                    $this->filesystems->disk('local')->delete($artifact->critical_css_path);
-                    $deletedFiles++;
-                }
-
-                if (is_string($artifact->critical_css_path)) {
-                    $captureManifestPath = $this->artifactValidator->manifestPath($artifact->critical_css_path);
-
-                    if ($this->filesystems->disk('local')->exists($captureManifestPath)) {
-                        $this->filesystems->disk('local')->delete($captureManifestPath);
-                        $deletedFiles++;
-                    }
-                }
-
-                $artifact->delete();
             }
         }
 
@@ -78,7 +103,9 @@ final class PruneRenderProfilesAction
             retentionDays: $retentionDays,
             cutoff: $cutoff,
             matchedProfiles: $matchedProfiles,
+            matchedNonCanonicalProfiles: $matchedNonCanonicalProfiles,
             deletedProfiles: $deletedProfiles,
+            deletedNonCanonicalProfiles: $deletedNonCanonicalProfiles,
             deletedFiles: $deletedFiles,
             dryRun: $dryRun,
         );
@@ -136,6 +163,50 @@ final class PruneRenderProfilesAction
         return $deletedFiles;
     }
 
+    /** @return Collection<int, FrontendRenderProfile> */
+    private function nonCanonicalPageUrlProfiles(): Collection
+    {
+        return FrontendRenderProfile::query()
+            ->where('scope', OptimizationScope::PageUrl->value)
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (FrontendRenderProfile $profile): bool => $this->isNonCanonicalPageUrlProfile($profile))
+            ->values();
+    }
+
+    private function isNonCanonicalPageUrlProfile(FrontendRenderProfile $profile): bool
+    {
+        if ($profile->scope !== OptimizationScope::PageUrl->value) {
+            return false;
+        }
+
+        $pageId = data_get($profile->signature, 'context.page.id');
+        $pageType = data_get($profile->signature, 'context.page.type');
+        $url = data_get($profile->signature, 'context.url');
+
+        if ((! is_int($pageId) && ! is_string($pageId))
+            || ! is_string($pageType)
+            || $pageType === ''
+            || ! is_string($url)
+            || $url === '') {
+            return false;
+        }
+
+        return $this->canonicalPageUrlMatcher->resolveIdentityMatch($pageId, $pageType, $url) === false;
+    }
+
+    /**
+     * @param  list<int>  $artifactIds
+     * @return Builder<FrontendCriticalCssArtifact>
+     */
+    private function orphanedArtifacts(array $artifactIds): Builder
+    {
+        return FrontendCriticalCssArtifact::query()
+            ->whereKey(array_values(array_unique($artifactIds)))
+            ->whereDoesntHave('renderProfiles')
+            ->orderBy('id');
+    }
+
     /** @return Builder<FrontendCriticalCssArtifact> */
     private function orphanedArtifactsOlderThan(CarbonImmutable $cutoff): Builder
     {
@@ -143,6 +214,29 @@ final class PruneRenderProfilesAction
             ->whereDoesntHave('renderProfiles')
             ->where('updated_at', '<', $cutoff)
             ->orderBy('id');
+    }
+
+    private function deleteArtifact(FrontendCriticalCssArtifact $artifact): int
+    {
+        $paths = [];
+
+        if (is_string($artifact->critical_css_path) && $artifact->critical_css_path !== '') {
+            $paths[] = $artifact->critical_css_path;
+            $paths[] = $this->artifactValidator->manifestPath($artifact->critical_css_path);
+        }
+
+        $deletedFiles = 0;
+
+        foreach ($paths as $path) {
+            if ($this->filesystems->disk('local')->exists($path)) {
+                $this->filesystems->disk('local')->delete($path);
+                $deletedFiles++;
+            }
+        }
+
+        $artifact->delete();
+
+        return $deletedFiles;
     }
 
     private function manifestPath(FrontendRenderProfile $profile): ?string

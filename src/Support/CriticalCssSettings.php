@@ -12,6 +12,8 @@ use Throwable;
 
 final class CriticalCssSettings
 {
+    public function __construct(private readonly CriticalCssGeneratorRuntime $generatorRuntime) {}
+
     public function enabled(): bool
     {
         if (config('capell-frontend-optimizer.enabled', true) !== true) {
@@ -186,20 +188,9 @@ final class CriticalCssSettings
         return is_array($context) && $this->pageTypeDisablesCriticalCss($context);
     }
 
-    private function generatorFingerprint(): ?string
+    public function generatorFingerprint(): ?string
     {
-        $scriptPath = config('capell-frontend-optimizer.playwright.script');
-        $scriptPath = is_string($scriptPath) && $scriptPath !== ''
-            ? $scriptPath
-            : dirname(__DIR__, 2) . '/resources/js/generate-critical-css.mjs';
-
-        if (! is_file($scriptPath)) {
-            return null;
-        }
-
-        $fingerprint = hash_file('sha256', $scriptPath);
-
-        return is_string($fingerprint) ? $fingerprint : null;
+        return $this->generatorRuntime->fingerprint();
     }
 
     private function settings(): ?FrontendOptimizerSettings

@@ -71,6 +71,58 @@ it('renders only profile assets and inline critical css when available', functio
         ->and($html)->not->toContain('signed');
 });
 
+it('inlines a validated truncated artifact while reporting its degraded state', function (): void {
+    Storage::fake('local');
+
+    $profileData = ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [
+            FrontendAssetSet::make()->css(
+                handle: 'hero',
+                path: '/build/hero.css',
+                loadingStrategy: AssetLoadingStrategy::Critical,
+                slot: AssetSlot::AboveFold,
+                criticalEligible: true,
+            ),
+        ],
+    );
+    $profile = PersistRenderProfileAction::run($profileData);
+    $path = 'capell/frontend-optimizer/critical-css/truncated.css';
+    $css = '.hero { display: grid; }' . str_repeat('/* validated capture */', 16);
+
+    $profile->forceFill([
+        'critical_css_path' => $path,
+        'status' => OptimizationStatus::Generated->value,
+    ])->save();
+    Storage::disk('local')->put($path, $css);
+    Storage::disk('local')->put($path . '.json', json_encode([
+        'expected_stylesheet_paths' => ['/build/hero.css'],
+        'activated_stylesheet_paths' => ['/build/hero.css'],
+        'readable_stylesheet_paths' => ['/build/hero.css'],
+        'stylesheet_rule_count' => 10,
+        'truncated' => true,
+        'ranked_rule_count' => 10,
+        'output_rule_count' => 8,
+        'omitted_rule_count' => 2,
+        'output_bytes' => strlen($css),
+        'output_sha256' => hash('sha256', $css),
+    ], JSON_THROW_ON_ERROR));
+
+    $state = ResolveCriticalCssArtifactStateAction::run(
+        $path,
+        OptimizationStatus::Generated->value,
+        $profile->signature,
+    );
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
+
+    expect($state->state)->toBe(CriticalCssArtifactState::Truncated)
+        ->and($state->state->isDeliverable())->toBeTrue()
+        ->and($html)->toContain('<style data-critical-css')
+        ->and($html)->toContain('.hero { display: grid; }')
+        ->and($html)->not->toContain('<link rel="stylesheet" href="/build/hero.css">');
+});
+
 it('renders resource hints before optimized assets', function (): void {
     $profileData = ResolveRenderProfileAction::run(
         scope: OptimizationScope::Layout,

@@ -8,13 +8,19 @@ use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CriticalCssGeneratorRuntime;
+use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Process\Process;
 
 beforeEach(function (): void {
     Storage::fake('local');
     config()->set('queue.default', 'database');
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerStatusNodeBinary());
+    config()->set('capell-frontend-optimizer.playwright.browsers_path', storage_path('framework/testing/frontend-optimizer-status-browsers'));
+    installFrontendOptimizerStatusBrowser();
 });
 
 function frontendOptimizerStatusNodeBinary(): string
@@ -28,9 +34,33 @@ function frontendOptimizerStatusNodeBinary(): string
     return 'node';
 }
 
-/** @return array<string, mixed> */
-function frontendOptimizerStatusSignature(string $url, int $maxBytes = 1000): array
+function installFrontendOptimizerStatusBrowser(): void
 {
+    $browsersPath = config('capell-frontend-optimizer.playwright.browsers_path');
+
+    if (! is_string($browsersPath) || $browsersPath === '') {
+        return;
+    }
+
+    File::deleteDirectory($browsersPath);
+    $process = new Process(
+        [frontendOptimizerStatusNodeBinary(), '-e', "process.stdout.write(require('playwright').chromium.executablePath())"],
+        dirname(__DIR__, 3),
+        ['PLAYWRIGHT_BROWSERS_PATH' => $browsersPath],
+    );
+    $process->mustRun();
+    $executable = trim($process->getOutput());
+    File::ensureDirectoryExists(dirname($executable));
+    File::put($executable, '#!/bin/sh');
+    chmod($executable, 0755);
+}
+
+/** @return array<string, mixed> */
+function frontendOptimizerStatusSignature(
+    string $url,
+    int $maxBytes = 1000,
+    ?string $generatorFingerprint = null,
+): array {
     return [
         'assets' => [[
             'critical_eligible' => true,
@@ -39,7 +69,11 @@ function frontendOptimizerStatusSignature(string $url, int $maxBytes = 1000): ar
             'path' => '/build/theme.css',
             'slot' => 'above_fold',
         ]],
-        'critical_css' => ['enabled' => true, 'max_inline_css_bytes' => $maxBytes],
+        'critical_css' => array_filter([
+            'enabled' => true,
+            'generator_fingerprint' => $generatorFingerprint,
+            'max_inline_css_bytes' => $maxBytes,
+        ], static fn (mixed $value): bool => $value !== null),
         'context' => ['url' => $url],
         'urls' => [$url],
     ];
@@ -52,13 +86,14 @@ function createFrontendOptimizerStatusArtifact(
     int $attempts = 0,
     int $maxBytes = 1000,
     string $hashSuffix = '',
+    ?string $generatorFingerprint = null,
 ): FrontendCriticalCssArtifact {
     $artifact = FrontendCriticalCssArtifact::query()->create([
         'critical_css_path' => $path,
         'generation_attempts' => $attempts,
         'hash' => hash('sha256', $url . $hashSuffix),
         'scope' => OptimizationScope::PageUrl->value,
-        'signature' => frontendOptimizerStatusSignature($url, $maxBytes),
+        'signature' => frontendOptimizerStatusSignature($url, $maxBytes, $generatorFingerprint),
         'status' => $status,
     ]);
     FrontendRenderProfile::query()->create([
@@ -66,7 +101,7 @@ function createFrontendOptimizerStatusArtifact(
         'critical_css_path' => $path,
         'hash' => hash('sha256', 'profile:' . $url . $hashSuffix),
         'scope' => OptimizationScope::PageUrl->value,
-        'signature' => frontendOptimizerStatusSignature($url, $maxBytes),
+        'signature' => frontendOptimizerStatusSignature($url, $maxBytes, $generatorFingerprint),
         'status' => $status,
     ]);
 
@@ -137,6 +172,126 @@ it('requeues a due artifact once and keeps returning failure until generation co
         ->assertFailed();
     Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
 });
+
+it('revives a retry-exhausted artifact once when the generator runtime changes', function (): void {
+    Bus::fake();
+    $currentFingerprint = configureFrontendOptimizerStatusRuntime();
+    $artifact = createFrontendOptimizerStatusArtifact(
+        'https://example.test/exhausted',
+        OptimizationStatus::Failed->value,
+        attempts: 8,
+        generatorFingerprint: 'previous-runtime',
+    );
+    $artifact->forceFill([
+        'last_generation_attempt_at' => now()->subHour(),
+        'next_generation_attempt_at' => null,
+    ])->save();
+    $originalHash = $artifact->hash;
+    $originalSignature = $artifact->signature;
+
+    expect($currentFingerprint)->not->toBe('previous-runtime');
+
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--json' => true])
+        ->expectsOutputToContain('"requeued": 1')
+        ->assertFailed();
+
+    $artifact->refresh();
+    expect($artifact->generation_attempts)->toBe(1)
+        ->and($artifact->status)->toBe(OptimizationStatus::Queued->value)
+        ->and($artifact->last_generation_attempt_at)->not->toBeNull()
+        ->and($artifact->next_generation_attempt_at)->toBeNull()
+        ->and($artifact->recovery_generator_fingerprint)->toBe($currentFingerprint)
+        ->and($artifact->hash)->toBe($originalHash)
+        ->and($artifact->signature)->toBe($originalSignature);
+    Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
+
+    $artifact->forceFill([
+        'generation_attempts' => 8,
+        'last_generation_attempt_at' => now(),
+        'next_generation_attempt_at' => null,
+        'status' => OptimizationStatus::Failed->value,
+    ])->save();
+
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--json' => true])
+        ->expectsOutputToContain('"requeued": 0')
+        ->assertFailed();
+    Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
+});
+
+it('revives a legacy retry-exhausted artifact when runtime evidence is available', function (): void {
+    Bus::fake();
+    configureFrontendOptimizerStatusRuntime();
+    createFrontendOptimizerStatusArtifact(
+        'https://example.test/legacy-exhausted',
+        OptimizationStatus::Failed->value,
+        attempts: 8,
+    );
+
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--json' => true])
+        ->expectsOutputToContain('"requeued": 1')
+        ->assertFailed();
+    Bus::assertDispatchedTimes(GenerateCriticalCssJob::class, 1);
+});
+
+it('does not revive an exhausted artifact for the same or unavailable runtime', function (bool $available): void {
+    Bus::fake();
+    $currentFingerprint = configureFrontendOptimizerStatusRuntime();
+
+    if (! $available) {
+        config()->set('capell-frontend-optimizer.playwright.node_binary', storage_path('missing-node'));
+        app()->forgetInstance(CriticalCssGeneratorRuntime::class);
+        app()->forgetInstance(CriticalCssSettings::class);
+    }
+
+    createFrontendOptimizerStatusArtifact(
+        'https://example.test/unchanged-exhausted-' . ($available ? 'same' : 'missing'),
+        OptimizationStatus::Failed->value,
+        attempts: 8,
+        generatorFingerprint: $currentFingerprint,
+    );
+
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--json' => true])
+        ->expectsOutputToContain('"requeued": 0')
+        ->assertFailed();
+    Bus::assertNothingDispatched();
+})->with([
+    'same runtime' => [true],
+    'unavailable runtime' => [false],
+]);
+
+function configureFrontendOptimizerStatusRuntime(): string
+{
+    $directory = storage_path('framework/testing/frontend-optimizer-status-runtime');
+    $nodePath = $directory . '/node';
+    $browserPath = $directory . '/chromium';
+    $scriptPath = $directory . '/generator.mjs';
+
+    File::ensureDirectoryExists($directory);
+    File::put($browserPath, 'browser');
+    File::put($scriptPath, 'export const generator = true;');
+    File::put($nodePath, implode(PHP_EOL, [
+        '#!/bin/sh',
+        'if [ "$1" = "--version" ]; then',
+        "  printf '%s' 'v22.1.0'",
+        'else',
+        "  printf '%s' " . escapeshellarg($browserPath),
+        'fi',
+    ]));
+    chmod($nodePath, 0755);
+
+    config()->set('capell-frontend-optimizer.playwright.node_binary', $nodePath);
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+    app()->forgetInstance(CriticalCssGeneratorRuntime::class);
+    app()->forgetInstance(CriticalCssSettings::class);
+
+    $fingerprint = resolve(CriticalCssSettings::class)->generatorFingerprint();
+
+    if (! is_string($fingerprint)) {
+        throw new RuntimeException('Expected the configured generator runtime to be fingerprinted.');
+    }
+
+    return $fingerprint;
+}
 
 it('returns success when every enrolled public url has a valid bounded artifact', function (): void {
     $path = 'capell/frontend-optimizer/critical-css/ready.css';

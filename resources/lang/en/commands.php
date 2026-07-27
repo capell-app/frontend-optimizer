@@ -18,6 +18,6 @@ return [
     ],
     'prune_profiles' => [
         'dry_run' => 'Dry run only; no render profiles or generated files were deleted.',
-        'summary' => 'Matched :matched stale render profile(s), deleted :deleted profile(s), and removed :files generated file(s). Retention: :days day(s), cutoff: :cutoff.',
+        'summary' => 'Matched :matched render profile(s), including :noncanonical noncanonical Page URL profile(s); deleted :deleted profile(s), including :deleted_noncanonical noncanonical profile(s), and removed :files generated file(s). Retention: :days day(s), cutoff: :cutoff.',
     ],
 ];

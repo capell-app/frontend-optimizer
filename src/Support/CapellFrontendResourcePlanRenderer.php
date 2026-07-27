@@ -15,6 +15,7 @@ use Capell\FrontendOptimizer\Actions\PrepareRenderProfileAction;
 use Capell\FrontendOptimizer\Actions\RenderProfileAssetsAction;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssCoverageAction;
 use Capell\FrontendOptimizer\Actions\ResolveOptimizationScopeAction;
+use Capell\FrontendOptimizer\Contracts\OptimizingFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
@@ -25,10 +26,11 @@ use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Arr;
 use Throwable;
 
-final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRenderer
+final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRenderer, OptimizingFrontendResourcePlanRenderer
 {
     public function __construct(
         private readonly DefaultFrontendResourcePlanRenderer $fallbackRenderer,
+        private readonly CanonicalPageUrlMatcher $canonicalPageUrlMatcher,
         private readonly CriticalCssSettings $criticalCssSettings,
         private readonly UrlGenerator $url,
     ) {}
@@ -37,17 +39,26 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
     {
         $fallback = $this->fallbackRenderer->render($plan, $context);
 
-        if (! $this->isOptimizableRender($context)) {
+        if (! $context->page instanceof Model) {
+            return $fallback;
+        }
+
+        if ($this->pageIsExplicitlyInaccessible($context->page)) {
             return $fallback;
         }
 
         try {
+            $currentUrl = $this->url->current();
+
+            if (! $this->canonicalPageUrlMatcher->matches($context->page, $currentUrl)) {
+                return $fallback;
+            }
+
             $scope = ResolveOptimizationScopeAction::run(
                 layoutScope: $this->modelScope($context->layout),
                 siteScope: $this->modelScope($context->site) ?? $this->criticalCssSettings->scope(),
                 pageScope: $this->modelScope($context->page),
             );
-            $currentUrl = $this->url->current();
             $coverage = ResolveCriticalCssCoverageAction::run($context, $scope, $currentUrl);
             $profileContext = $this->profileContext($context, $scope, $currentUrl);
             $profileContext['critical_css_coverage'] = $coverage->fingerprint;
@@ -83,23 +94,11 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
                 bodyEndHtml: $fallback->bodyEndHtml,
                 lazyRuntimePayload: $fallback->lazyRuntimePayload,
             );
-        } catch (Throwable) {
+        } catch (Throwable $throwable) {
+            report($throwable);
+
             return $fallback;
         }
-    }
-
-    /**
-     * Only renders that resolved to a real, routed page may enrol themselves as
-     * critical CSS work.
-     *
-     * Error pages render through this same path, so without a positive gate any
-     * URL a bot probes — /wp-content/uploads and friends — mints its own
-     * artifact and queues a generation job that can never succeed. The gate is
-     * deliberately an allowlist: never try to recognise bad URLs by their shape.
-     */
-    private function isOptimizableRender(FrontendResourceContextData $context): bool
-    {
-        return $context->page !== null;
     }
 
     private function assetSet(FrontendResourcePlanData $plan): FrontendAssetSet
@@ -180,6 +179,15 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
         $scope = data_get($model->getAttribute('meta'), 'frontend_optimizer.profile_scope');
 
         return is_string($scope) ? OptimizationScope::tryFrom($scope) : null;
+    }
+
+    private function pageIsExplicitlyInaccessible(Model $page): bool
+    {
+        if (! method_exists($page, 'getBlueprint')) {
+            return false;
+        }
+
+        return data_get($page->getBlueprint()->meta, 'accessible') === false;
     }
 
     private function modelUpdatedAt(mixed $model): ?string

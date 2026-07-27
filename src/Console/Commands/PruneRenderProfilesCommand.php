@@ -26,14 +26,19 @@ final class PruneRenderProfilesCommand extends Command
         );
 
         if ((bool) $this->option('json')) {
-            $this->line(json_encode($result->toArray(), JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
+            $payload = $result->toArray();
+            $payload['matchedNonCanonicalProfiles'] = $result->matchedNonCanonicalProfiles;
+            $payload['deletedNonCanonicalProfiles'] = $result->deletedNonCanonicalProfiles;
+            $this->line(json_encode($payload, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
 
             return self::SUCCESS;
         }
 
         $this->components->info((string) __('capell-frontend-optimizer::commands.prune_profiles.summary', [
             'matched' => $result->matchedProfiles,
+            'noncanonical' => $result->matchedNonCanonicalProfiles,
             'deleted' => $result->deletedProfiles,
+            'deleted_noncanonical' => $result->deletedNonCanonicalProfiles,
             'files' => $result->deletedFiles,
             'days' => $result->retentionDays,
             'cutoff' => $result->cutoff->toDateTimeString(),

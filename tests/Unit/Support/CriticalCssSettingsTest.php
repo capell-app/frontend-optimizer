@@ -26,7 +26,7 @@ it('normalizes critical css settings from persisted settings values', function (
         'max_inline_css_bytes' => 0,
     ]));
 
-    $settings = new CriticalCssSettings;
+    $settings = resolve(CriticalCssSettings::class);
 
     expect($settings->enabled())->toBeTrue()
         ->and($settings->automaticGenerationEnabled())->toBeTrue()
@@ -61,7 +61,7 @@ it('falls back to config values when settings cannot be resolved', function (): 
         ['width' => 1024, 'height' => 768],
     ]);
 
-    $settings = new CriticalCssSettings;
+    $settings = resolve(CriticalCssSettings::class);
 
     expect($settings->enabled())->toBeTrue()
         ->and($settings->scope())->toBe(OptimizationScope::RenderProfile)
@@ -72,7 +72,7 @@ it('falls back to config values when settings cannot be resolved', function (): 
 });
 
 it('detects page type opt out metadata across supported context shapes', function (array $context): void {
-    $settings = new CriticalCssSettings;
+    $settings = resolve(CriticalCssSettings::class);
 
     expect($settings->pageTypeDisablesCriticalCss($context))->toBeTrue()
         ->and($settings->profileDisablesCriticalCss(['context' => $context]))->toBeTrue();
@@ -97,7 +97,7 @@ it('detects page type opt out metadata across supported context shapes', functio
 ]);
 
 it('keeps critical css enabled for malformed or false opt out metadata', function (): void {
-    $settings = new CriticalCssSettings;
+    $settings = resolve(CriticalCssSettings::class);
 
     expect($settings->pageTypeDisablesCriticalCss([
         'page_type_meta' => [

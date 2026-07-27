@@ -4,6 +4,7 @@ import {
     mergeCriticalCssRules,
     rankCriticalCssRules,
 } from './rank-critical-css-rules.mjs'
+import { truncateCriticalCssRules } from './truncate-critical-css-rules.mjs'
 
 /**
  * Exit code used when a target can never be captured no matter how often we
@@ -68,6 +69,15 @@ const maxInlineCssBytes =
     payload.max_inline_css_bytes > 0
         ? payload.max_inline_css_bytes
         : null
+const inlineCssOverheadBytes =
+    Number.isInteger(payload.inline_css_overhead_bytes) &&
+    payload.inline_css_overhead_bytes >= 0
+        ? payload.inline_css_overhead_bytes
+        : 0
+const outputCssBudget =
+    maxInlineCssBytes === null
+        ? null
+        : Math.max(0, maxInlineCssBytes - inlineCssOverheadBytes)
 const targets = Array.isArray(payload.targets)
     ? payload.targets.filter(
           (target) =>
@@ -936,9 +946,6 @@ if (successfulCaptures !== targets.length) {
 await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, {
     recursive: true,
 })
-const outputRules = []
-let outputBytes = 0
-
 const mergedRules = mergeCriticalCssRules(criticalRuleOccurrences)
 const referencedCustomProperties = new Set(
     mergedRules
@@ -962,22 +969,13 @@ const rankedRules = rankCriticalCssRules(
         )
     }),
 )
-
-for (const rule of rankedRules) {
-    const ruleBytes = Buffer.byteLength(`${rule}\n`, 'utf8')
-
-    if (
-        maxInlineCssBytes !== null &&
-        outputBytes + ruleBytes > maxInlineCssBytes
-    ) {
-        throw new Error(
-            `Generated critical CSS exceeds the configured ${maxInlineCssBytes}-byte inline budget. Narrow the optimization scope or raise the budget.`,
-        )
-    }
-
-    outputRules.push(rule)
-    outputBytes += ruleBytes
-}
+const {
+    outputRules,
+    truncated,
+    rankedRuleCount,
+    outputRuleCount,
+    omittedRuleCount,
+} = truncateCriticalCssRules(rankedRules, outputCssBudget)
 
 const output = outputRules.join('\n') + '\n'
 
@@ -998,6 +996,10 @@ await fs.writeFile(
                 readableStylesheetPaths,
             ).sort(),
             stylesheet_rule_count: readableStylesheetRuleCount,
+            truncated,
+            ranked_rule_count: rankedRuleCount,
+            output_rule_count: outputRuleCount,
+            omitted_rule_count: omittedRuleCount,
             output_bytes: Buffer.byteLength(output, 'utf8'),
             output_sha256: (await import('node:crypto'))
                 .createHash('sha256')

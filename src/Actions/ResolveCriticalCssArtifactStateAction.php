@@ -62,7 +62,13 @@ final class ResolveCriticalCssArtifactStateAction
             return new CriticalCssArtifactStateData(CriticalCssArtifactState::Stale, $bytes, $maxBytes);
         }
 
-        return new CriticalCssArtifactStateData(CriticalCssArtifactState::Exists, $bytes, $maxBytes);
+        return new CriticalCssArtifactStateData(
+            $this->artifactValidator->isTruncated($criticalCssPath)
+                ? CriticalCssArtifactState::Truncated
+                : CriticalCssArtifactState::Exists,
+            $bytes,
+            $maxBytes,
+        );
     }
 
     /**

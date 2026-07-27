@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $critical_css_path
  * @property string $status
  * @property int $generation_attempts
+ * @property string|null $recovery_generator_fingerprint
  * @property CarbonInterface|null $last_generation_attempt_at
  * @property CarbonInterface|null $next_generation_attempt_at
  * @property CarbonInterface|null $generated_at
@@ -37,6 +38,7 @@ final class FrontendCriticalCssArtifact extends Model
         'label',
         'last_generation_attempt_at',
         'next_generation_attempt_at',
+        'recovery_generator_fingerprint',
         'scope',
         'signature',
         'status',

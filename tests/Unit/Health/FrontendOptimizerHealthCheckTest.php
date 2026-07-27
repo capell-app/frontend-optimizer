@@ -4,15 +4,23 @@ declare(strict_types=1);
 
 use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
+use Capell\Frontend\Data\Assets\FrontendResourcePlanData;
+use Capell\Frontend\Data\Assets\RenderedFrontendResourcesData;
+use Capell\Frontend\Data\FrontendResourceContextData;
 use Capell\Frontend\Support\Assets\DefaultFrontendResourcePlanRenderer;
+use Capell\FrontendOptimizer\Contracts\OptimizingFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Process\Process;
 
 beforeEach(function (): void {
     Storage::fake('local');
     Config::set('queue.default', 'database');
     Config::set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerNodeBinary());
+    Config::set('capell-frontend-optimizer.playwright.browsers_path', storage_path('framework/testing/frontend-optimizer-browsers'));
+    installFrontendOptimizerTestBrowser();
 });
 
 function frontendOptimizerNodeBinary(): string
@@ -32,6 +40,27 @@ function frontendOptimizerNodeBinary(): string
     }
 
     return 'node';
+}
+
+function installFrontendOptimizerTestBrowser(): void
+{
+    $browsersPath = config('capell-frontend-optimizer.playwright.browsers_path');
+
+    if (! is_string($browsersPath) || $browsersPath === '') {
+        return;
+    }
+
+    File::deleteDirectory($browsersPath);
+    $process = new Process(
+        [frontendOptimizerNodeBinary(), '-e', "process.stdout.write(require('playwright').chromium.executablePath())"],
+        dirname(__DIR__, 3),
+        ['PLAYWRIGHT_BROWSERS_PATH' => $browsersPath],
+    );
+    $process->mustRun();
+    $executable = trim($process->getOutput());
+    File::ensureDirectoryExists(dirname($executable));
+    File::put($executable, '#!/bin/sh');
+    chmod($executable, 0755);
 }
 
 it('reports a compatible capell api version', function (): void {
@@ -72,6 +101,26 @@ it('fails the renderer binding check when the default renderer is bound', functi
         ->and(FrontendOptimizerHealthCheck::passed())->toBeFalse();
 });
 
+it('accepts a decorator that retains the optimizer renderer contract', function (): void {
+    $fallback = resolve(DefaultFrontendResourcePlanRenderer::class);
+    app()->instance(FrontendResourcePlanRenderer::class, new class($fallback) implements FrontendResourcePlanRenderer, OptimizingFrontendResourcePlanRenderer
+    {
+        public function __construct(private readonly DefaultFrontendResourcePlanRenderer $renderer) {}
+
+        public function render(
+            FrontendResourcePlanData $plan,
+            FrontendResourceContextData $context,
+        ): RenderedFrontendResourcesData {
+            return $this->renderer->render($plan, $context);
+        }
+    });
+
+    $check = new FrontendOptimizerHealthCheck;
+
+    expect($check->optimizerRendererIsBound())->toBeTrue()
+        ->and($check->rendererBindingCheck()->passed)->toBeTrue();
+});
+
 it('passes the storage disk check when the local disk is writable', function (): void {
     $check = new FrontendOptimizerHealthCheck;
 
@@ -80,13 +129,27 @@ it('passes the storage disk check when the local disk is writable', function ():
         ->and($check->criticalCssStorageWritableCheck()->passed)->toBeTrue();
 });
 
-it('passes the generator readiness check when node, script, and playwright declaration are present', function (): void {
+it('passes the generator readiness check when node, script, playwright declaration, and browser executable are present', function (): void {
     $check = new FrontendOptimizerHealthCheck;
 
     expect($check->nodeBinaryCanRun())->toBeTrue()
         ->and($check->generatorScriptExists())->toBeTrue()
         ->and($check->playwrightDependencyIsDeclared())->toBeTrue()
+        ->and($check->browserExecutableExists())->toBeTrue()
         ->and($check->generatorReadinessCheck()->passed)->toBeTrue();
+});
+
+it('fails the generator readiness check when the browser executable is missing', function (): void {
+    $browsersPath = storage_path('framework/testing/frontend-optimizer-missing-browsers');
+    File::deleteDirectory($browsersPath);
+    Config::set('capell-frontend-optimizer.playwright.browsers_path', $browsersPath);
+
+    $check = new FrontendOptimizerHealthCheck;
+
+    expect($check->playwrightDependencyIsDeclared())->toBeTrue()
+        ->and($check->browserExecutableExists())->toBeFalse()
+        ->and($check->generatorIsReady())->toBeFalse()
+        ->and($check->generatorReadinessCheck()->passed)->toBeFalse();
 });
 
 it('fails the generator readiness check when the configured script is missing', function (): void {

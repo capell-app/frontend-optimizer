@@ -9,7 +9,6 @@ use Capell\FrontendOptimizer\Actions\WarnBlockingCriticalCssFallbackAction;
 use Capell\FrontendOptimizer\Data\CriticalCssArtifactStateData;
 use Capell\FrontendOptimizer\Enums\AssetKind;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
-use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Contracts\Filesystem\Factory;
 use Illuminate\Support\HtmlString;
@@ -119,7 +118,7 @@ class RenderProfileAssetRenderer
             return false;
         }
 
-        return $state->state === CriticalCssArtifactState::Exists;
+        return $state->state->isDeliverable();
     }
 
     /** @param array<array-key, mixed> $signature */

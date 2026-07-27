@@ -10,6 +10,7 @@ return [
         'failed' => 'State: :state. Bytes: :bytes/:limit. Attempts: :attempts. Next attempt: :next. Retry exhausted: :exhausted.',
         'label' => 'Critical CSS for :url',
         'passed' => 'A validated :bytes byte artifact exists after :attempts generation attempt(s).',
+        'truncated' => 'Degraded: the validated artifact was truncated to the ranked rules that fit the inline budget. Bytes: :bytes/:limit. Attempts: :attempts.',
         'remediation' => 'Run capell:frontend-optimizer:status --repair, confirm the queue worker is running, and inspect the reported attempt/backoff state.',
     ],
     'values' => [
@@ -32,8 +33,8 @@ return [
     'generator' => [
         'failed' => 'The configured Node/Playwright critical CSS generator is not ready.',
         'label' => 'Frontend Optimizer critical CSS generator',
-        'passed' => 'The configured Node command, generator script, and Playwright package declaration are present.',
-        'remediation' => 'Ensure the configured Node binary runs, the generator script exists, and package JavaScript dependencies are installed before enabling generation workers.',
+        'passed' => 'The configured Node command, generator script, Playwright package, and browser executable are present.',
+        'remediation' => 'Ensure the configured Node binary runs, the generator script exists, JavaScript dependencies are installed, and the Playwright browser executable is installed for the generation worker.',
     ],
     'manifest_storage' => [
         'failed' => 'The local storage disk is not writable for render-profile manifests.',

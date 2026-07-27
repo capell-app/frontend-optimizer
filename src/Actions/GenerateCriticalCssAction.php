@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
-use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
@@ -51,7 +50,7 @@ class GenerateCriticalCssAction
             $artifact->critical_css_path,
             $artifact->status,
             $artifact->signature,
-        )->state === CriticalCssArtifactState::Exists) {
+        )->state->isDeliverable()) {
             $criticalCssPath = $artifact->critical_css_path;
 
             if (! is_string($criticalCssPath)) {
@@ -79,7 +78,7 @@ class GenerateCriticalCssAction
                 $artifact->signature,
             );
 
-            if ($generatedState->state !== CriticalCssArtifactState::Exists) {
+            if (! $generatedState->state->isDeliverable()) {
                 throw new RuntimeException(sprintf(
                     'Generated critical CSS is %s (%s/%d bytes).',
                     $generatedState->state->value,

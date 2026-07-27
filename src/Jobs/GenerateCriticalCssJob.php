@@ -7,7 +7,6 @@ namespace Capell\FrontendOptimizer\Jobs;
 use Capell\FrontendOptimizer\Actions\GenerateCriticalCssAction;
 use Capell\FrontendOptimizer\Actions\RecordCriticalCssGenerationFailureAction;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactStateAction;
-use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
 use Capell\FrontendOptimizer\Exceptions\UnreachableCriticalCssTargetException;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
@@ -62,7 +61,7 @@ class GenerateCriticalCssJob implements ShouldQueue
             $artifact->critical_css_path,
             $artifact->status,
             $artifact->signature,
-        )->state === CriticalCssArtifactState::Exists) {
+        )->state->isDeliverable()) {
             return;
         }
 

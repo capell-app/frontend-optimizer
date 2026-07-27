@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Actions;
 
-use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
@@ -37,7 +36,7 @@ final class ClaimCriticalCssGenerationAction
             $artifact->signature,
         );
 
-        if ($state->state === CriticalCssArtifactState::Exists
+        if ($state->state->isDeliverable()
             || $artifact->generation_attempts >= $this->criticalCssSettings->generationRetryMaxAttempts()
             || $artifact->next_generation_attempt_at?->isFuture() === true) {
             return false;

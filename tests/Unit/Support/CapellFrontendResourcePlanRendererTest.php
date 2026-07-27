@@ -2,10 +2,13 @@
 
 declare(strict_types=1);
 
+use Capell\Core\Enums\UrlTypeEnum;
 use Capell\Core\Models\Language;
 use Capell\Core\Models\Layout;
 use Capell\Core\Models\Page;
+use Capell\Core\Models\PageUrl;
 use Capell\Core\Models\Site;
+use Capell\Core\Models\SiteDomain;
 use Capell\Core\Models\Theme;
 use Capell\Frontend\Data\Assets\FrontendResourcePlanData;
 use Capell\Frontend\Data\Assets\ResolvedFrontendResourceData;
@@ -15,10 +18,15 @@ use Capell\Frontend\Enums\FrontendResourceKind;
 use Capell\Frontend\Enums\FrontendResourcePlacement;
 use Capell\Frontend\Enums\FrontendResourceSourceKind;
 use Capell\Frontend\Enums\RenderingStrategyEnum;
+use Capell\Frontend\Support\Assets\DefaultFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
+use Illuminate\Http\Request;
+use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 
 it('builds an optimizer profile directly from the typed resource plan', function (): void {
@@ -27,7 +35,8 @@ it('builds an optimizer profile directly from the typed resource plan', function
     config()->set('queue.default', 'database');
 
     $plan = optimizerResourcePlan();
-    $rendered = resolve(CapellFrontendResourcePlanRenderer::class)->render($plan, optimizerResourceContext());
+    $context = optimizerResourceContext();
+    $rendered = resolve(CapellFrontendResourcePlanRenderer::class)->render($plan, $context);
     $profile = FrontendRenderProfile::query()->sole();
     $assets = $profile->signature['assets'] ?? null;
 
@@ -75,9 +84,35 @@ it('does not queue critical css for a page type that opts out', function (): voi
     Bus::assertNotDispatched(GenerateCriticalCssJob::class);
 });
 
+it('returns the fallback without enrolling explicitly inaccessible page types', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+
+    $plan = optimizerResourcePlan();
+    $context = optimizerResourceContext();
+    $page = $context->page;
+
+    if (! $page instanceof Page) {
+        throw new RuntimeException('Expected the optimizer resource context to contain a page.');
+    }
+
+    $page->getBlueprint()->forceFill([
+        'meta' => ['accessible' => false],
+    ])->save();
+
+    $rendered = resolve(CapellFrontendResourcePlanRenderer::class)->render($plan, $context);
+    $fallback = resolve(DefaultFrontendResourcePlanRenderer::class)->render($plan, $context);
+
+    expect($rendered)->toEqual($fallback)
+        ->and(FrontendRenderProfile::query()->count())->toBe(0);
+    Bus::assertNotDispatched(GenerateCriticalCssJob::class);
+});
+
 it('does not enrol renders that resolved no page, such as error pages', function (): void {
     Storage::fake('local');
     Bus::fake();
+    Exceptions::fake();
     config()->set('queue.default', 'database');
 
     $context = optimizerResourceContext();
@@ -94,6 +129,66 @@ it('does not enrol renders that resolved no page, such as error pages', function
 
     expect(FrontendRenderProfile::query()->count())->toBe(0);
     Bus::assertNotDispatched(GenerateCriticalCssJob::class);
+    Exceptions::assertNothingReported();
+});
+
+it('does not enrol a page when the request URL is not its canonical active URL', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+
+    $context = optimizerResourceContext();
+    setOptimizerCurrentUrl('http://localhost/scanner-probe');
+
+    resolve(CapellFrontendResourcePlanRenderer::class)->render(optimizerResourcePlan(), $context);
+
+    expect(FrontendRenderProfile::query()->count())->toBe(0);
+    Bus::assertNotDispatched(GenerateCriticalCssJob::class);
+});
+
+it('does not enrol inactive or redirect page URLs', function (string $state): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+
+    $context = optimizerResourceContext();
+    $page = $context->page;
+
+    if (! $page instanceof Page) {
+        throw new RuntimeException('Expected the optimizer resource context to contain a page.');
+    }
+
+    $pageUrl = PageUrl::query()->whereMorphedTo('pageable', $page)->sole();
+    $pageUrl->forceFill($state === 'inactive'
+        ? ['status' => false]
+        : ['type' => UrlTypeEnum::Redirect, 'target_url' => '/elsewhere'])
+        ->saveQuietly();
+
+    resolve(CapellFrontendResourcePlanRenderer::class)->render(optimizerResourcePlan(), $context);
+
+    expect(FrontendRenderProfile::query()->count())->toBe(0);
+    Bus::assertNotDispatched(GenerateCriticalCssJob::class);
+})->with(['inactive', 'redirect']);
+
+it('reports optimizer failures once and returns the exact fallback rendering', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    Exceptions::fake();
+    config()->set('queue.default', 'database');
+
+    $plan = optimizerResourcePlan();
+    $context = optimizerResourceContext();
+    Event::listen('eloquent.creating: ' . FrontendRenderProfile::class, static function (): never {
+        throw new RuntimeException('Profile persistence failed.');
+    });
+
+    $rendered = resolve(CapellFrontendResourcePlanRenderer::class)->render($plan, $context);
+    $fallback = resolve(DefaultFrontendResourcePlanRenderer::class)
+        ->render($plan, $context);
+
+    expect($rendered)->toEqual($fallback);
+    Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getMessage() === 'Profile persistence failed.');
+    Exceptions::assertReportedCount(1);
 });
 
 function optimizerResourceContext(): FrontendResourceContextData
@@ -101,8 +196,15 @@ function optimizerResourceContext(): FrontendResourceContextData
     $language = Language::factory()->create();
     $theme = Theme::factory()->create(['key' => 'default']);
     $site = Site::factory()->language($language)->theme($theme)->create();
+    SiteDomain::factory()->default()->site($site)->language($language)->create();
     $layout = Layout::factory()->site($site)->create(['key' => 'standard']);
     $page = Page::factory()->site($site)->layout($layout)->create();
+    $pageUrl = PageUrl::factory()->site($site)->language($language)->page($page)->create([
+        'status' => true,
+        'type' => null,
+        'url' => '/optimizer-test',
+    ]);
+    setOptimizerCurrentUrl($pageUrl->fullUrl());
 
     return new FrontendResourceContextData(
         page: $page,
@@ -112,6 +214,13 @@ function optimizerResourceContext(): FrontendResourceContextData
         theme: $theme,
         runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
     );
+}
+
+function setOptimizerCurrentUrl(string $url): void
+{
+    $request = Request::create($url);
+    app()->instance('request', $request);
+    resolve(UrlGenerator::class)->setRequest($request);
 }
 
 function optimizerResourcePlan(): FrontendResourcePlanData

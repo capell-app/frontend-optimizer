@@ -13,7 +13,9 @@ final class PruneRenderProfilesResultData extends Data
         public int $retentionDays,
         public CarbonImmutable $cutoff,
         public int $matchedProfiles,
+        public int $matchedNonCanonicalProfiles,
         public int $deletedProfiles,
+        public int $deletedNonCanonicalProfiles,
         public int $deletedFiles,
         public bool $dryRun,
     ) {}

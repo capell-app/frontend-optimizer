@@ -30,6 +30,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
     public function __construct(
         private readonly Factory $filesystems,
         private readonly CriticalCssSettings $criticalCssSettings,
+        private readonly CriticalCssInlineFormatter $criticalCssInlineFormatter,
     ) {}
 
     public function generate(FrontendCriticalCssArtifact $artifact): string
@@ -51,6 +52,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             'asset_origins' => $assetOrigins,
             'eligible_stylesheet_paths' => $this->eligibleStylesheetPaths($artifact),
             'ignore_https_errors' => config('capell-frontend-optimizer.playwright.allow_private_network_targets') === true,
+            'inline_css_overhead_bytes' => strlen($this->criticalCssInlineFormatter->format('')),
             'max_inline_css_bytes' => $this->criticalCssSettings->maxInlineCssBytes(),
             'profile_hash' => $artifact->hash,
             'render_options' => [

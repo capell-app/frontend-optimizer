@@ -8,9 +8,9 @@ use Capell\Core\Contracts\Extensions\ChecksExtensionHealth;
 use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssUrlStatusesAction;
+use Capell\FrontendOptimizer\Contracts\OptimizingFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Data\CriticalCssUrlStatusData;
 use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
-use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Closure;
 use Illuminate\Contracts\Filesystem\Filesystem;
@@ -202,16 +202,21 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
                         'bytes' => $status->bytes ?? 0,
                         'attempts' => $status->attempts,
                     ])
-                    : (string) __('capell-frontend-optimizer::health.artifact_state.failed', [
-                        'state' => $status->state->value,
-                        'bytes' => $status->bytes ?? 0,
-                        'limit' => $status->maxBytes,
-                        'attempts' => $status->attempts,
-                        'next' => $status->nextAttemptAt ?? (string) __('capell-frontend-optimizer::health.values.not_scheduled'),
-                        'exhausted' => (string) __($status->retryExhausted
-                            ? 'capell-frontend-optimizer::health.values.yes'
-                            : 'capell-frontend-optimizer::health.values.no'),
-                    ]),
+                    : (string) __(
+                        $status->state === CriticalCssArtifactState::Truncated
+                            ? 'capell-frontend-optimizer::health.artifact_state.truncated'
+                            : 'capell-frontend-optimizer::health.artifact_state.failed',
+                        [
+                            'state' => $status->state->value,
+                            'bytes' => $status->bytes ?? 0,
+                            'limit' => $status->maxBytes,
+                            'attempts' => $status->attempts,
+                            'next' => $status->nextAttemptAt ?? (string) __('capell-frontend-optimizer::health.values.not_scheduled'),
+                            'exhausted' => (string) __($status->retryExhausted
+                                ? 'capell-frontend-optimizer::health.values.yes'
+                                : 'capell-frontend-optimizer::health.values.no'),
+                        ],
+                    ),
                 remediation: $passed
                     ? null
                     : (string) __('capell-frontend-optimizer::health.artifact_state.remediation'),
@@ -248,7 +253,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
 
         if (app()->resolved(FrontendResourcePlanRenderer::class)) {
             try {
-                return resolve(FrontendResourcePlanRenderer::class) instanceof CapellFrontendResourcePlanRenderer;
+                return resolve(FrontendResourcePlanRenderer::class) instanceof OptimizingFrontendResourcePlanRenderer;
             } catch (Throwable) {
                 return false;
             }
@@ -266,7 +271,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
             $concrete = (new ReflectionFunction($concrete))->getStaticVariables()['concrete'] ?? null;
         }
 
-        return is_string($concrete) && is_a($concrete, CapellFrontendResourcePlanRenderer::class, true);
+        return is_string($concrete) && is_a($concrete, OptimizingFrontendResourcePlanRenderer::class, true);
     }
 
     public function storageDiskIsWritable(): bool
@@ -279,7 +284,8 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
     {
         return $this->nodeBinaryCanRun()
             && $this->generatorScriptExists()
-            && $this->playwrightDependencyIsDeclared();
+            && $this->playwrightDependencyIsDeclared()
+            && $this->browserExecutableExists();
     }
 
     public function nodeBinaryCanRun(): bool
@@ -315,6 +321,29 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
 
             return (is_array($dependencies) && array_key_exists('playwright', $dependencies))
                 || (is_array($developmentDependencies) && array_key_exists('playwright', $developmentDependencies));
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    public function browserExecutableExists(): bool
+    {
+        try {
+            $process = new Process(
+                [$this->nodeBinary(), '-e', "process.stdout.write(require('playwright').chromium.executablePath())"],
+                $this->packagePath(''),
+                $this->playwrightEnvironment(),
+            );
+            $process->setTimeout(5);
+            $process->run();
+
+            if (! $process->isSuccessful()) {
+                return false;
+            }
+
+            $executable = trim($process->getOutput());
+
+            return $executable !== '' && is_file($executable) && is_executable($executable);
         } catch (Throwable) {
             return false;
         }
@@ -383,5 +412,15 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
     private function packagePath(string $path): string
     {
         return dirname(__DIR__, 2) . '/' . ltrim($path, '/');
+    }
+
+    /** @return array<string, string>|null */
+    private function playwrightEnvironment(): ?array
+    {
+        $browsersPath = config('capell-frontend-optimizer.playwright.browsers_path');
+
+        return is_string($browsersPath) && $browsersPath !== ''
+            ? ['PLAYWRIGHT_BROWSERS_PATH' => $browsersPath]
+            : null;
     }
 }
