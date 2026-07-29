@@ -45,7 +45,7 @@ it('binds the required playwright generator', function (): void {
 });
 
 it('binds the Capell frontend asset manifest renderer when installed', function (): void {
-    expect(resolve(FrontendResourcePlanRenderer::class))->toBeInstanceOf(CapellFrontendResourcePlanRenderer::class);
+    expect(app()->get(FrontendResourcePlanRenderer::class))->toBeInstanceOf(CapellFrontendResourcePlanRenderer::class);
 });
 
 it('exposes frontend optimizer settings defaults', function (): void {

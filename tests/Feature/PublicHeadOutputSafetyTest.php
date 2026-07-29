@@ -18,9 +18,12 @@ use Capell\Frontend\Data\FrontendContext;
 use Capell\Frontend\Data\FrontendRuntimeManifestData;
 use Capell\Frontend\Enums\FrontendResourcePlacement;
 use Capell\Frontend\Enums\RenderingStrategyEnum;
+use Capell\FrontendOptimizer\Enums\AssetKind;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\Tests\Fixtures\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
@@ -55,7 +58,25 @@ it('keeps resource graph public head output safe for anonymous and non-admin vis
         'status' => OptimizationStatus::Generated->value,
     ])->save();
 
-    Storage::disk('local')->put('capell/frontend-optimizer/critical-css/public-head.css', '.hero { display: grid; }');
+    $criticalCssPath = 'capell/frontend-optimizer/critical-css/public-head.css';
+    $criticalCss = '.hero { display: grid; }' . str_repeat('/* validated capture */', 16);
+    $signatureAssets = $artifact->signature['assets'] ?? [];
+    $expectedStylesheetPaths = collect(is_array($signatureAssets) ? $signatureAssets : [])
+        ->filter(static fn (mixed $asset): bool => is_array($asset) && ($asset['kind'] ?? null) === AssetKind::Css->value)
+        ->map(static fn (array $asset): string => is_string($asset['path'] ?? null) ? $asset['path'] : '')
+        ->filter(static fn (string $path): bool => $path !== '')
+        ->values()
+        ->all();
+
+    Storage::disk('local')->put($criticalCssPath, $criticalCss);
+    Storage::disk('local')->put($criticalCssPath . '.json', json_encode([
+        'expected_stylesheet_paths' => $expectedStylesheetPaths,
+        'activated_stylesheet_paths' => $expectedStylesheetPaths,
+        'readable_stylesheet_paths' => $expectedStylesheetPaths,
+        'stylesheet_rule_count' => 1,
+        'output_bytes' => strlen($criticalCss),
+        'output_sha256' => hash('sha256', $criticalCss),
+    ], JSON_THROW_ON_ERROR));
 
     $html = Blade::render(
         '<x-capell::app.head :livewire-enabled="false" :resource-plan="$resourcePlan" />',
@@ -133,7 +154,16 @@ function frontendOptimizerSetPublicHeadContext(FrontendResourcePlanData $resourc
             $site->siteDomains->firstWhere('language_id', $pageUrl->language_id),
         );
     });
-    $page->setRelation('pageUrl', $page->pageUrls->first());
+    $pageUrl = $page->pageUrls->first();
+
+    if (! $pageUrl instanceof PageUrl) {
+        throw new RuntimeException('Expected the public page to have a canonical URL.');
+    }
+
+    $page->setRelation('pageUrl', $pageUrl);
+    $request = Request::create($pageUrl->fullUrl());
+    app()->instance('request', $request);
+    app(UrlGenerator::class)->setRequest($request);
 
     $runtimeManifest = FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly);
 

@@ -64,9 +64,13 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             'viewports' => $this->criticalCssSettings->viewports(),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
 
+        $configuredNodeBinary = config('capell-frontend-optimizer.playwright.node_binary', 'node');
+        $nodeBinary = is_string($configuredNodeBinary) && $configuredNodeBinary !== ''
+            ? $configuredNodeBinary
+            : 'node';
         $process = new Process(
             [
-                config('capell-frontend-optimizer.playwright.node_binary', 'node'),
+                $nodeBinary,
                 $this->scriptPath(),
                 $localDisk->path($payloadPath),
                 $localDisk->path($criticalCssPath),

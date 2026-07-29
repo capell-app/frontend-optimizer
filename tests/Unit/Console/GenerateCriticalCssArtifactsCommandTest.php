@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Capell\FrontendOptimizer\Actions\GenerateCriticalCssAction;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
@@ -14,7 +15,13 @@ it('generates selected critical css artifacts and verifies all generated artifac
     $artifact = FrontendCriticalCssArtifact::query()->create([
         'hash' => 'command-artifact',
         'scope' => OptimizationScope::Layout->value,
-        'signature' => ['assets' => [], 'urls' => ['https://example.test/']],
+        'signature' => ['assets' => [[
+            'critical_eligible' => true,
+            'kind' => 'css',
+            'loading_strategy' => 'deferred',
+            'path' => '/build/frontend.css',
+            'slot' => 'above_fold',
+        ]], 'urls' => ['https://example.test/']],
         'status' => OptimizationStatus::Queued->value,
     ]);
     FrontendRenderProfile::query()->create([
@@ -24,16 +31,26 @@ it('generates selected critical css artifacts and verifies all generated artifac
         'signature' => ['assets' => []],
         'status' => OptimizationStatus::Queued->value,
     ]);
-    app()->instance(CriticalCssGenerator::class, new class implements CriticalCssGenerator
+    $generator = new class implements CriticalCssGenerator
     {
         public function generate(FrontendCriticalCssArtifact $artifact): string
         {
             $path = 'capell/frontend-optimizer/critical-css/' . $artifact->hash . '.css';
-            Storage::disk('local')->put($path, 'body{display:block}');
+            $css = 'body{display:block}' . str_repeat('/* validated capture */', 16);
+            Storage::disk('local')->put($path, $css);
+            Storage::disk('local')->put($path . '.json', json_encode([
+                'expected_stylesheet_paths' => ['/build/frontend.css'],
+                'activated_stylesheet_paths' => ['/build/frontend.css'],
+                'readable_stylesheet_paths' => ['/build/frontend.css'],
+                'stylesheet_rule_count' => 1,
+                'output_bytes' => strlen($css),
+                'output_sha256' => hash('sha256', $css),
+            ], JSON_THROW_ON_ERROR));
 
             return $path;
         }
-    });
+    };
+    app()->instance(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator));
 
     $this->artisan('capell:frontend-optimizer:generate-critical-css', [
         '--artifact' => [$artifact->hash],
