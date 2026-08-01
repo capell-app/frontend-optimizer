@@ -35,32 +35,32 @@ Screenshot contract: `docs/screenshots.json`.
 
 ![Frontend Optimizer profile asset output](docs/screenshots/frontend-optimizer-profile-assets.png)
 
-![Frontend Optimizer critical CSS output](docs/screenshots/frontend-optimizer-critical-css-output.png)
+![Illustrative frontend optimizer critical CSS output preview](docs/screenshots/frontend-optimizer-critical-css-output.png)
 
-- Frontend Optimizer profile asset output (frontend, required).
-- Frontend Optimizer critical CSS output (frontend, required).
-- Frontend Optimizer settings (frontend, optional).
-- Frontend Optimizer render profile detail (frontend, optional).
-- Frontend Optimizer prune command output (frontend, optional).
+- Frontend Optimizer profile asset output (frontend, required evidence).
+- Illustrative frontend optimizer critical CSS output preview (frontend, required evidence).
+- Frontend Optimizer settings (frontend, supplementary evidence).
+- Frontend Optimizer render profile detail (frontend, supplementary evidence).
+- Frontend Optimizer prune command output (frontend, supplementary evidence).
 
 ## Technical Shape
 
 - Service providers: `Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider`.
 - Config files: `packages/frontend-optimizer/config/capell-frontend-optimizer.php`.
-- Migrations: `packages/frontend-optimizer/database/migrations/2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `packages/frontend-optimizer/database/migrations/2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`, `packages/frontend-optimizer/database/migrations/2026_07_13_000001_create_frontend_critical_css_artifacts_table.php`.
+- Migrations: `packages/frontend-optimizer/database/migrations/2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `packages/frontend-optimizer/database/migrations/2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`, `packages/frontend-optimizer/database/migrations/2026_07_13_000001_create_frontend_critical_css_artifacts_table.php`, `packages/frontend-optimizer/database/migrations/2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts.php`, `packages/frontend-optimizer/database/migrations/2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts.php`.
 - Settings migrations: `packages/frontend-optimizer/database/settings/2026_05_24_000001_add_frontend_optimizer_settings.php`, `packages/frontend-optimizer/database/settings/2026_07_13_000001_use_site_critical_css_scope.php`, `packages/frontend-optimizer/database/settings/2026_07_14_000001_use_page_url_generated_critical_css.php`, `packages/frontend-optimizer/database/settings/2026_07_14_000002_add_tablet_critical_css_viewport.php`.
 - Settings classes: `FrontendOptimizerSettings`.
 - Models: `FrontendCriticalCssArtifact`, `FrontendOptimizationRun`, `FrontendRenderProfile`.
 - Filament classes: `FrontendOptimizerPageTypeConfigurator`, `FrontendOptimizerLayoutSchemaExtender`, `FrontendOptimizerPageSchemaExtender`, `FrontendOptimizerSiteSchemaExtender`, `FrontendOptimizerSettingsSchema`, `CriticalCssScopeFields`.
-- Extension contracts: `CriticalCssGenerator`.
+- Extension contracts: `CriticalCssGenerator`, `OptimizingFrontendResourcePlanRenderer`.
 - Listeners: `CaptureCriticalCssPageTypeOptOut`.
-- Actions: `AuditCssDebtAction`, `BuildFrontendBundleReportAction`, `BuildOptimizedImageMarkupAction`, `GenerateCriticalCssAction`, `GenerateCriticalCssArtifactsAction`, `InvalidateGeneratedCriticalCssCacheAction`, `PersistCriticalCssArtifactAction`, `PersistRenderProfileAction`, `PrepareRenderProfileAction`, `PruneRenderProfilesAction`, `RenderProfileAssetsAction`, `ResolveCriticalCssArtifactAction`, `and 4 more`.
-- Data objects: `CriticalCssArtifactData`, `CriticalCssCoverageData`, `FrontendAssetDefinitionData`, `FrontendResourceHintData`, `GenerateCriticalCssArtifactsResultData`, `PruneRenderProfilesResultData`, `RenderProfileData`.
+- Actions: `AuditCssDebtAction`, `BuildFrontendBundleReportAction`, `BuildOptimizedImageMarkupAction`, `ClaimCriticalCssGenerationAction`, `GenerateCriticalCssAction`, `GenerateCriticalCssArtifactsAction`, `InvalidateGeneratedCriticalCssCacheAction`, `PersistCriticalCssArtifactAction`, `PersistRenderProfileAction`, `PrepareRenderProfileAction`, `PruneRenderProfilesAction`, `RecordCriticalCssGenerationFailureAction`, `and 10 more`.
+- Data objects: `CriticalCssArtifactData`, `CriticalCssArtifactStateData`, `CriticalCssCoverageData`, `CriticalCssUrlStatusData`, `FrontendAssetDefinitionData`, `FrontendResourceHintData`, `GenerateCriticalCssArtifactsResultData`, `PruneRenderProfilesResultData`, `RenderProfileData`.
 - Jobs: `GenerateCriticalCssJob`.
-- Command signatures: `capell:frontend-optimizer:generate-critical-css`, `capell:frontend-optimizer:prune-profiles`.
-- Scheduled commands: `capell:frontend-optimizer:prune-profiles (daily)`.
-- Console command classes: `GenerateCriticalCssArtifactsCommand`, `PruneRenderProfilesCommand`.
-- Manifest contributions: `configurator: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConfiguratorContribution`, `console-command: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConsoleCommandsContribution`, `health-check: Capell\FrontendOptimizer\Manifest\FrontendOptimizerHealthContribution`, `model: Capell\FrontendOptimizer\Manifest\FrontendOptimizerModelsContribution`, `scheduled-job: Capell\FrontendOptimizer\Manifest\FrontendOptimizerRetentionScheduleContribution`, `schema-extender: Capell\FrontendOptimizer\Manifest\FrontendOptimizerSchemaExtendersContribution`, `setting: Capell\FrontendOptimizer\Manifest\FrontendOptimizerSettingsContribution`.
+- Command signatures: `capell:frontend-optimizer:generate-critical-css`, `capell:frontend-optimizer:prune-profiles`, `capell:frontend-optimizer:status`.
+- Scheduled commands: `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair (everyFiveMinutes; manifest declared)`.
+- Console command classes: `GenerateCriticalCssArtifactsCommand`, `PruneRenderProfilesCommand`, `StatusCriticalCssArtifactsCommand`.
+- Manifest contributions: `configurator: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConfiguratorContribution`, `console-command: Capell\FrontendOptimizer\Manifest\FrontendOptimizerConsoleCommandsContribution`, `health-check: Capell\FrontendOptimizer\Manifest\FrontendOptimizerHealthContribution`, `migration: Capell\FrontendOptimizer\Manifest\FrontendOptimizerMigrationsContribution`, `model: Capell\FrontendOptimizer\Manifest\FrontendOptimizerModelsContribution`, `scheduled-job: Capell\FrontendOptimizer\Manifest\FrontendOptimizerRecoveryScheduleContribution`, `scheduled-job: Capell\FrontendOptimizer\Manifest\FrontendOptimizerRetentionScheduleContribution`, `schema-extender: Capell\FrontendOptimizer\Manifest\FrontendOptimizerSchemaExtendersContribution`, `setting: Capell\FrontendOptimizer\Manifest\FrontendOptimizerSettingsContribution`.
 - Health checks: `Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck`.
 - Cache tags: `frontend-optimizer`.
 
@@ -68,9 +68,9 @@ Screenshot contract: `docs/screenshots.json`.
 
 - Required tables: `frontend_critical_css_artifacts`, `frontend_render_profiles`, `frontend_optimization_runs`.
 - Models: `FrontendCriticalCssArtifact`, `FrontendOptimizationRun`, `FrontendRenderProfile`.
-- Migration files: `2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`, `2026_07_13_000001_create_frontend_critical_css_artifacts_table.php`.
+- Migration files: `2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`, `2026_07_13_000001_create_frontend_critical_css_artifacts_table.php`, `2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts.php`, `2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts.php`.
 - Migration impact: run host migrations through the package install flow before opening package surfaces.
-- Deletion/retention behaviour: migrations declare cascade-on-delete relationships and null-on-delete relationships; retention is scheduled through `capell:frontend-optimizer:prune-profiles` (daily).
+- Deletion/retention behaviour: migrations declare cascade-on-delete relationships and null-on-delete relationships; retention is scheduled through `capell:frontend-optimizer:prune-profiles` (daily; declared in the manifest).
 
 ## Install Impact
 
@@ -82,16 +82,16 @@ Screenshot contract: `docs/screenshots.json`.
 - Database changes: package migrations are declared.
 - Config: `config/capell-frontend-optimizer.php`.
 - Settings: `Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings`.
-- Queues or schedules: scheduled commands `capell:frontend-optimizer:prune-profiles (daily)`; queue jobs `GenerateCriticalCssJob`.
+- Queues or schedules: scheduled commands `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair (everyFiveMinutes; manifest declared)`; queue jobs `GenerateCriticalCssJob`.
 - Cache tags: `frontend-optimizer`.
-- Commands: `capell:frontend-optimizer:generate-critical-css`, `capell:frontend-optimizer:prune-profiles`.
+- Commands: `capell:frontend-optimizer:generate-critical-css`, `capell:frontend-optimizer:prune-profiles`, `capell:frontend-optimizer:status`.
 
 ## Common Pitfalls
 
 - Keep required Capell packages on compatible v4 releases: `capell-app/admin`, `capell-app/core`, `capell-app/frontend`.
 - Run migrations before opening package resources or public routes.
 - Review package configuration before production-like verification: `config/capell-frontend-optimizer.php`, `Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings`.
-- Register the host scheduler so these declared commands run at their documented frequencies: `capell:frontend-optimizer:prune-profiles (daily)`.
+- Keep the host Laravel scheduler running so package-registered schedules can execute: `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair (everyFiveMinutes; manifest declared)`.
 - Keep public Blade and cached HTML free of authoring markers, model IDs, permissions, signed editor URLs, and lazy database queries.
 - Custom write integrations must preserve invalidation for `frontend-optimizer` cache tags.
 
@@ -108,7 +108,7 @@ Screenshot contract: `docs/screenshots.json`.
 
 1. Install the package: `composer require capell-app/frontend-optimizer`.
 2. Run the required setup: `php artisan migrate`.
-3. Open the Frontend Optimizer profile asset output and confirm the public output renders without admin state.
+3. Open `/screenshot-fixtures/frontend-optimizer/frontend-optimizer-profile-assets` and confirm the public output renders without admin state.
 
 ## Next Steps
 
