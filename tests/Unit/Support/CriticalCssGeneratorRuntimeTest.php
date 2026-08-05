@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Capell\FrontendOptimizer\Support\CriticalCssGeneratorRuntime;
 use Illuminate\Support\Facades\File;
+use Symfony\Component\Process\ExecutableFinder;
 
 it('fingerprints the configured generator and executable runtime', function (): void {
     $runtime = configureCriticalCssGeneratorRuntime('v22.1.0');
@@ -18,6 +19,27 @@ it('fingerprints the configured generator and executable runtime', function (): 
 
 it('returns no fingerprint when the configured runtime is unavailable', function (): void {
     config()->set('capell-frontend-optimizer.playwright.node_binary', storage_path('missing-node'));
+
+    expect(resolve(CriticalCssGeneratorRuntime::class)->fingerprint())->toBeNull();
+});
+
+it('returns no fingerprint when executable discovery cannot fork', function (): void {
+    $directory = storage_path('framework/testing/critical-css-runtime-fork');
+    $scriptPath = $directory . '/generate-critical-css.mjs';
+
+    File::ensureDirectoryExists($directory);
+    File::put($scriptPath, 'export const generator = true;');
+    config()->set('capell-frontend-optimizer.playwright.node_binary', 'node');
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+
+    $finder = Mockery::mock(ExecutableFinder::class);
+    $finder->shouldReceive('find')
+        ->once()
+        ->with('node')
+        ->andThrow(new ErrorException('exec(): Unable to fork [command -v -- \'node\']'));
+
+    app()->instance(ExecutableFinder::class, $finder);
+    app()->forgetInstance(CriticalCssGeneratorRuntime::class);
 
     expect(resolve(CriticalCssGeneratorRuntime::class)->fingerprint())->toBeNull();
 });

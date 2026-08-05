@@ -11,6 +11,7 @@ use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\Frontend\Data\CacheInvalidationRule;
 use Capell\Frontend\Support\Cache\CacheInvalidationRegistry;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
+use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerPageSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerSiteSchemaExtender;
@@ -19,6 +20,7 @@ use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
+use Capell\FrontendOptimizer\Support\EmptyRouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
 use Spatie\LaravelPackageTools\Package;
 
@@ -42,6 +44,11 @@ it('registers the canonical migration filenames', function (): void {
 
 it('binds the required playwright generator', function (): void {
     expect(resolve(CriticalCssGenerator::class))->toBeInstanceOf(PlaywrightCriticalCssGenerator::class);
+});
+
+it('binds an empty route render shape provider by default', function (): void {
+    expect(resolve(RouteRenderShapeProvider::class))->toBeInstanceOf(EmptyRouteRenderShapeProvider::class)
+        ->and(resolve(RouteRenderShapeProvider::class)->shapes())->toBe([]);
 });
 
 it('binds the Capell frontend asset manifest renderer when installed', function (): void {

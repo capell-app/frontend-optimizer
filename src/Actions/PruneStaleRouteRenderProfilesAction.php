@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Capell\FrontendOptimizer\Actions;
+
+use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
+use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CriticalCssArtifactValidator;
+use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
+
+/** @method static int run(FrontendRenderProfile $currentProfile) */
+final class PruneStaleRouteRenderProfilesAction
+{
+    use AsFake;
+    use AsObject;
+
+    public function __construct(
+        private readonly FilesystemFactory $filesystems,
+        private readonly CriticalCssArtifactValidator $artifactValidator,
+    ) {}
+
+    public function handle(FrontendRenderProfile $currentProfile): int
+    {
+        $selectionIdentity = data_get($currentProfile->signature, 'context.route.selection_identity');
+
+        if (! is_string($selectionIdentity) || $selectionIdentity === '') {
+            return 0;
+        }
+
+        $staleProfiles = FrontendRenderProfile::query()
+            ->whereKeyNot($currentProfile->getKey())
+            ->where('last_selected_at', '<=', $currentProfile->last_selected_at)
+            ->get()
+            ->filter(static fn (FrontendRenderProfile $profile): bool => data_get(
+                $profile->signature,
+                'context.route.selection_identity',
+            ) === $selectionIdentity);
+        $artifactIds = $staleProfiles
+            ->pluck('critical_css_artifact_id')
+            ->filter(static fn (mixed $artifactId): bool => is_int($artifactId))
+            ->values()
+            ->all();
+
+        foreach ($staleProfiles as $staleProfile) {
+            $this->deleteIfPresent(data_get($staleProfile->manifest, 'path'));
+            $staleProfile->delete();
+        }
+
+        FrontendCriticalCssArtifact::query()
+            ->whereKey($artifactIds)
+            ->whereDoesntHave('renderProfiles')
+            ->get()
+            ->each(function (FrontendCriticalCssArtifact $artifact): void {
+                if (is_string($artifact->critical_css_path) && $artifact->critical_css_path !== '') {
+                    $this->deleteIfPresent($artifact->critical_css_path);
+                    $this->deleteIfPresent($this->artifactValidator->manifestPath($artifact->critical_css_path));
+                }
+
+                $artifact->delete();
+            });
+
+        return $staleProfiles->count();
+    }
+
+    private function deleteIfPresent(mixed $path): void
+    {
+        if (is_string($path) && $path !== '' && $this->filesystems->disk('local')->exists($path)) {
+            $this->filesystems->disk('local')->delete($path);
+        }
+    }
+}

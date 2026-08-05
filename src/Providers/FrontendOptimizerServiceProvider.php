@@ -21,6 +21,7 @@ use Capell\FrontendOptimizer\Console\Commands\GenerateCriticalCssArtifactsComman
 use Capell\FrontendOptimizer\Console\Commands\PruneRenderProfilesCommand;
 use Capell\FrontendOptimizer\Console\Commands\StatusCriticalCssArtifactsCommand;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
+use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerPageSchemaExtender;
@@ -32,7 +33,9 @@ use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
+use Capell\FrontendOptimizer\Support\EmptyRouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
+use Capell\FrontendOptimizer\View\Components\OptimizedAssets;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Override;
@@ -69,8 +72,10 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
 
         $this->app->singleton(CriticalCssSettings::class);
         $this->app->singleton(CriticalCssGenerator::class, PlaywrightCriticalCssGenerator::class);
+        $this->app->singletonIf(RouteRenderShapeProvider::class, EmptyRouteRenderShapeProvider::class);
 
         Blade::directive('frontendOptimizerAssets', fn (string $expression): string => sprintf('<?php echo ' . RenderProfileAssetsAction::class . '::run(%s); ?>', $expression));
+        Blade::component(OptimizedAssets::class, 'frontend-optimizer::optimized-assets');
 
         Event::listen(FrontendContextResolved::class, CaptureCriticalCssPageTypeOptOut::class);
 

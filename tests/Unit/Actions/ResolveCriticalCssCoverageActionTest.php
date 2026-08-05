@@ -13,7 +13,10 @@ use Capell\Frontend\Data\FrontendResourceContextData;
 use Capell\Frontend\Data\FrontendRuntimeManifestData;
 use Capell\Frontend\Enums\RenderingStrategyEnum;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssCoverageAction;
+use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
+use Capell\FrontendOptimizer\Data\RouteRenderShapeData;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Tests\Fixtures\StaticRouteRenderShapeProvider;
 use Illuminate\Support\Facades\Cache;
 
 it('selects one canonical public URL per render shape plus explicitly unique pages', function (): void {
@@ -89,6 +92,140 @@ it('uses only the current URL outside site scope', function (): void {
 
     expect($coverage->urls)->toBe(['https://example.test/landing'])
         ->and($coverage->fingerprint)->toBe([]);
+});
+
+it('merges registered route shapes into site coverage', function (): void {
+    Cache::flush();
+    config()->set('capell-frontend-optimizer.route_critical_css', true);
+    $language = Language::factory()->create();
+    $theme = Theme::factory()->create();
+    $site = Site::factory()->language($language)->theme($theme)->create();
+    SiteDomain::factory()->default()->site($site)->language($language)->create([
+        'domain' => 'example.test',
+        'scheme' => 'https',
+    ]);
+    $layout = Layout::factory()->site($site)->create();
+    $page = Page::factory()->site($site)->layout($layout)->create();
+    PageUrl::factory()->site($site)->language($language)->page($page)->create(['url' => '/']);
+    app()->instance(RouteRenderShapeProvider::class, new StaticRouteRenderShapeProvider([
+        new RouteRenderShapeData(
+            key: 'route:marketplace.browse',
+            routeName: 'marketplace.browse',
+            representativeUrls: ['https://example.test/marketplace/browse?kind=theme'],
+            cssBundle: 'resources/css/marketplace.css',
+        ),
+    ]));
+
+    $coverage = ResolveCriticalCssCoverageAction::run(
+        new FrontendResourceContextData(
+            page: $page,
+            site: $site,
+            language: $language,
+            layout: $layout,
+            theme: $theme,
+            runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
+        ),
+        OptimizationScope::Site,
+        'https://example.test',
+    );
+
+    $routeFingerprint = collect($coverage->fingerprint)->firstWhere('render_shape', 'route:marketplace.browse');
+
+    expect($coverage->urls)->toContain('https://example.test/marketplace/browse')
+        ->and($routeFingerprint)->toMatchArray([
+            'layout_id' => null,
+            'pageable_id' => null,
+            'pageable_type' => 'route',
+            'render_shape' => 'route:marketplace.browse',
+            'url' => 'https://example.test/marketplace/browse',
+        ])
+        ->and($routeFingerprint['route_signature'] ?? null)->toBeString();
+});
+
+it('does not resolve or fingerprint route coverage while route critical css is disabled', function (): void {
+    Cache::flush();
+    config()->set('capell-frontend-optimizer.route_critical_css', false);
+    $language = Language::factory()->create();
+    $theme = Theme::factory()->create();
+    $site = Site::factory()->language($language)->theme($theme)->create();
+    SiteDomain::factory()->default()->site($site)->language($language)->create([
+        'domain' => 'example.test',
+        'scheme' => 'https',
+    ]);
+    $layout = Layout::factory()->site($site)->create();
+    $page = Page::factory()->site($site)->layout($layout)->create();
+    PageUrl::factory()->site($site)->language($language)->page($page)->create(['url' => '/']);
+    app()->instance(RouteRenderShapeProvider::class, new StaticRouteRenderShapeProvider([
+        new RouteRenderShapeData(
+            key: 'route:marketplace.browse',
+            routeName: 'marketplace.browse',
+            representativeUrls: ['https://example.test/marketplace/browse'],
+            cssBundle: 'resources/css/marketplace.css',
+        ),
+    ]));
+    $context = new FrontendResourceContextData(
+        page: $page,
+        site: $site,
+        language: $language,
+        layout: $layout,
+        theme: $theme,
+        runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
+    );
+
+    $withProvider = ResolveCriticalCssCoverageAction::run($context, OptimizationScope::Site, 'https://example.test');
+    app()->instance(RouteRenderShapeProvider::class, new StaticRouteRenderShapeProvider([]));
+    $withoutProvider = ResolveCriticalCssCoverageAction::run($context, OptimizationScope::Site, 'https://example.test');
+
+    expect($withProvider->toArray())->toBe($withoutProvider->toArray())
+        ->and($withProvider->urls)->not->toContain('https://example.test/marketplace/browse');
+});
+
+it('limits route coverage to active domains and paths owned by the current site', function (): void {
+    Cache::flush();
+    config()->set('capell-frontend-optimizer.route_critical_css', true);
+    $language = Language::factory()->create();
+    $theme = Theme::factory()->create();
+    $site = Site::factory()->language($language)->theme($theme)->create();
+    SiteDomain::factory()->default()->site($site)->language($language)->create([
+        'domain' => 'shared.test',
+        'path' => 'first-site',
+        'scheme' => 'https',
+        'status' => true,
+    ]);
+    $layout = Layout::factory()->site($site)->create();
+    $page = Page::factory()->site($site)->layout($layout)->create();
+    PageUrl::factory()->site($site)->language($language)->page($page)->create(['url' => '/']);
+    app()->instance(RouteRenderShapeProvider::class, new StaticRouteRenderShapeProvider([
+        new RouteRenderShapeData(
+            key: 'route:marketplace.browse',
+            routeName: 'marketplace.browse',
+            representativeUrls: [
+                'https://shared.test/first-site/marketplace/browse',
+                'https://shared.test/second-site/marketplace/browse',
+                'https://other.test/marketplace/browse',
+            ],
+            cssBundle: 'resources/css/marketplace.css',
+        ),
+    ]));
+
+    $coverage = ResolveCriticalCssCoverageAction::run(
+        new FrontendResourceContextData(
+            page: $page,
+            site: $site,
+            language: $language,
+            layout: $layout,
+            theme: $theme,
+            runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
+        ),
+        OptimizationScope::Site,
+        'https://shared.test/first-site',
+    );
+
+    expect($coverage->urls)->toContain('https://shared.test/first-site/marketplace/browse')
+        ->and($coverage->urls)->not->toContain(
+            'https://shared.test/second-site/marketplace/browse',
+            'https://other.test/marketplace/browse',
+        );
 });
 
 it('uses each page URL registered domain and caches site coverage', function (): void {

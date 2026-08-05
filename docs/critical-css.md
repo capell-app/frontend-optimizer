@@ -77,6 +77,14 @@ For a site artifact, Capell chooses one enabled public URL for each distinct pag
 
 Public rendering must not block on generation. Until CSS exists, `RenderProfileAssetRenderer` renders normal stylesheet output for the profile. If generation fails, `GenerateCriticalCssAction` records the failed run and leaves rendering on the fallback path.
 
+## Route render shapes
+
+Non-CMS public layouts can opt into the same generated critical-CSS pipeline by binding `RouteRenderShapeProvider` and rendering their stylesheet with `<x-frontend-optimizer::optimized-assets bundle="resources/css/app.css" />`. The package binds an empty provider by default and keeps `route_critical_css` disabled by default, so existing CMS-only installations do not change.
+
+Each `RouteRenderShapeData` supplies a stable `route:*` key, Laravel route name, absolute representative URLs, Vite CSS entry, and optional scalar variant metadata. Variant metadata is part of the profile signature and is the place for application-owned inputs such as theme timestamps. The route profile signature also includes the request host, built bundle digest, and the existing critical-CSS settings signature (including the inline byte budget).
+
+Matching uses Laravel's current route name, not the request URL, so query strings do not create separate profiles. If no deliverable artifact exists, no shape matches, the request is authenticated, the feature is disabled, Vite is hot, or profile preparation fails, the component returns the exact blocking Vite markup from `@vite([$bundle])`, preserving hot-client, CSP, integrity, preload, and custom-attribute behavior. Route coverage is limited to active domains and paths owned by the current site. When bundle, budget, or variant inputs change, stale route profiles and orphaned artifacts are retired by stable route-and-host identity without crossing host boundaries. Artifact promotion continues through `InvalidateGeneratedCriticalCssCacheAction`, including the existing full-page output-cache invalidation.
+
 Automatic generation is skipped when the app is using Laravel's `sync` queue connection, because that would run Playwright inside the public response. Use a real queue connection and worker for automatic generation.
 
 Generated CSS is only inlined when all of these are true:

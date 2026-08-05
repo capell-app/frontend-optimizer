@@ -8,6 +8,8 @@ use Illuminate\Support\Env;
 return [
     'enabled' => true,
 
+    'route_critical_css' => false,
+
     'scope' => OptimizationScope::PageUrl->value,
 
     'coverage_cache_seconds' => 60,

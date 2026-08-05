@@ -9,9 +9,12 @@ use Capell\Core\Models\Page;
 use Capell\Core\Models\PageUrl;
 use Capell\Core\Models\SiteDomain;
 use Capell\Frontend\Data\FrontendResourceContextData;
+use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Data\CriticalCssCoverageData;
+use Capell\FrontendOptimizer\Data\RouteRenderShapeData;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -20,11 +23,36 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Throwable;
 
-/** @method static CriticalCssCoverageData run(FrontendResourceContextData $context, OptimizationScope $scope, string $currentUrl) */
+/**
+ * @phpstan-type PageCandidate array{
+ *     id: int|string|null,
+ *     pageable_id: int|string|null,
+ *     pageable_type: string,
+ *     layout_id: int|string|null,
+ *     canonical: bool,
+ *     unique: bool,
+ *     url: string,
+ * }
+ * @phpstan-type CoverageCandidate array{
+ *     id: int|string|null,
+ *     pageable_id: int|string|null,
+ *     pageable_type: string,
+ *     layout_id: int|string|null,
+ *     canonical: bool,
+ *     unique: bool,
+ *     route_signature?: string,
+ *     render_shape: string,
+ *     url: string,
+ * }
+ *
+ * @method static CriticalCssCoverageData run(FrontendResourceContextData $context, OptimizationScope $scope, string $currentUrl)
+ */
 final class ResolveCriticalCssCoverageAction
 {
     use AsFake;
     use AsObject;
+
+    public function __construct(private readonly RouteRenderShapeProvider $routeRenderShapes) {}
 
     public function handle(
         FrontendResourceContextData $context,
@@ -47,19 +75,29 @@ final class ResolveCriticalCssCoverageAction
             $siteId,
             $siteUpdatedAt instanceof CarbonInterface ? $siteUpdatedAt->getTimestamp() : 'unknown',
         );
+        /** @var Collection<int, CoverageCandidate> $routeCoverage */
+        $routeCoverage = collect();
+
+        if (config('capell-frontend-optimizer.route_critical_css', false) === true) {
+            $siteDomains = $this->siteDomains($siteId, onlyActive: true);
+            $routeCoverage = $this->routeCoverage($siteDomains);
+            $cacheKey .= ':' . hash('sha256', json_encode($routeCoverage->all(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        }
 
         $configuredCacheSeconds = config('capell-frontend-optimizer.coverage_cache_seconds', 60);
 
         return Cache::remember(
             $cacheKey,
             now()->addSeconds(is_int($configuredCacheSeconds) ? $configuredCacheSeconds : 60),
-            fn (): CriticalCssCoverageData => $this->resolveSiteCoverage($context, $currentUrl),
+            fn (): CriticalCssCoverageData => $this->resolveSiteCoverage($context, $currentUrl, $routeCoverage),
         );
     }
 
+    /** @param Collection<int, CoverageCandidate> $routeCoverage */
     private function resolveSiteCoverage(
         FrontendResourceContextData $context,
         string $currentUrl,
+        Collection $routeCoverage,
     ): CriticalCssCoverageData {
         throw_unless($context->site !== null, LogicException::class, 'Site coverage requires a site context.');
 
@@ -71,11 +109,16 @@ final class ResolveCriticalCssCoverageAction
             ->orderBy('id')
             ->get();
 
+        $siteId = $context->site->getKey();
+
+        if (! is_int($siteId) && ! is_string($siteId)) {
+            throw new LogicException('Critical CSS site coverage requires a scalar site identifier.');
+        }
+
+        /** @var array<int, SiteDomain> $siteDomains */
         $siteDomains = [];
 
-        foreach (SiteDomain::query()
-            ->where('site_id', $context->site->getKey())
-            ->get() as $siteDomain) {
+        foreach ($this->siteDomains($siteId) as $siteDomain) {
             if (is_int($siteDomain->language_id)) {
                 $siteDomains[$siteDomain->language_id] = $siteDomain;
             }
@@ -93,6 +136,7 @@ final class ResolveCriticalCssCoverageAction
             Page::class => ['blueprint.roleRestrictions'],
         ]);
 
+        /** @var Collection<int, PageCandidate> $candidates */
         $candidates = $candidates
             ->filter(static fn (PageUrl $pageUrl): bool => $pageUrl->pageable instanceof Model)
             ->map(function (PageUrl $pageUrl): ?array {
@@ -111,10 +155,10 @@ final class ResolveCriticalCssCoverageAction
                 }
 
                 return [
-                    'id' => $pageUrl->getKey(),
-                    'pageable_id' => $pageable->getKey(),
+                    'id' => $this->scalarKey($pageUrl->getKey()),
+                    'pageable_id' => $this->scalarKey($pageable->getKey()),
                     'pageable_type' => $pageable->getMorphClass(),
-                    'layout_id' => $pageable->getAttribute('layout_id'),
+                    'layout_id' => $this->scalarKey($pageable->getAttribute('layout_id')),
                     'canonical' => $this->isCanonicalRepresentative($pageable),
                     'unique' => $this->usesUniqueArtifact($pageable),
                     'url' => $url,
@@ -128,6 +172,7 @@ final class ResolveCriticalCssCoverageAction
             ->get()
             ->keyBy(static fn (Layout $layout): int => $layout->id);
 
+        /** @var Collection<int, CoverageCandidate> $candidates */
         $candidates = $candidates->map(function (array $candidate) use ($layouts): array {
             $layoutId = $candidate['layout_id'];
             $layout = is_int($layoutId) || is_string($layoutId) ? $layouts->get($layoutId) : null;
@@ -136,11 +181,13 @@ final class ResolveCriticalCssCoverageAction
             return $candidate;
         });
 
+        /** @var Collection<int, CoverageCandidate> $representatives */
         $representatives = $candidates
             ->groupBy(static fn (array $candidate): string => $candidate['render_shape'])
             ->map(static fn (Collection $group): array => $group
                 ->sort(static function (array $left, array $right): int {
-                    $canonicalOrder = ($left['canonical'] === true ? 0 : 1) <=> ($right['canonical'] === true ? 0 : 1);
+                    $canonicalOrder = ($left['canonical'] === true ? 0 : 1)
+                        <=> ($right['canonical'] === true ? 0 : 1);
 
                     return $canonicalOrder !== 0 ? $canonicalOrder : $left['id'] <=> $right['id'];
                 })
@@ -149,6 +196,12 @@ final class ResolveCriticalCssCoverageAction
         $uniquePages = $candidates->filter(static fn (array $candidate): bool => $candidate['unique'] === true);
         $coverage = $representatives
             ->merge($uniquePages)
+            ->unique('url')
+            ->sortBy('url')
+            ->values();
+        /** @var Collection<int, CoverageCandidate> $coverage */
+        $coverage = $coverage
+            ->merge($routeCoverage)
             ->unique('url')
             ->sortBy('url')
             ->values();
@@ -171,10 +224,86 @@ final class ResolveCriticalCssCoverageAction
                     'pageable_id' => is_numeric($candidate['pageable_id']) ? (int) $candidate['pageable_id'] : null,
                     'pageable_type' => (string) $candidate['pageable_type'],
                     'render_shape' => (string) $candidate['render_shape'],
+                    ...(is_string($candidate['route_signature'] ?? null)
+                        ? ['route_signature' => $candidate['route_signature']]
+                        : []),
                     'url' => (string) $candidate['url'],
                 ])
                 ->all(),
         );
+    }
+
+    /**
+     * @return Collection<int, SiteDomain>
+     */
+    private function siteDomains(int|string $siteId, bool $onlyActive = false): Collection
+    {
+        return SiteDomain::query()
+            ->where('site_id', $siteId)
+            ->when($onlyActive, static fn (Builder $query): Builder => $query->where('status', true))
+            ->get();
+    }
+
+    /**
+     * @param  Collection<int, SiteDomain>  $siteDomains
+     * @return Collection<int, CoverageCandidate>
+     */
+    private function routeCoverage(Collection $siteDomains): Collection
+    {
+        /** @var Collection<int, CoverageCandidate> $coverage */
+        $coverage = collect($this->routeRenderShapes->shapes())
+            ->flatMap(fn (RouteRenderShapeData $shape): array => collect($shape->representativeUrls)
+                ->filter(fn (string $url): bool => $this->belongsToSite($url, $siteDomains))
+                ->map(
+                    /** @return CoverageCandidate */
+                    fn (string $url): array => [
+                        'id' => null,
+                        'layout_id' => null,
+                        'pageable_id' => null,
+                        'pageable_type' => 'route',
+                        'canonical' => false,
+                        'unique' => false,
+                        'route_signature' => hash('sha256', json_encode([
+                            'css_bundle' => $shape->cssBundle,
+                            'key' => $shape->key,
+                            'route_name' => $shape->routeName,
+                            'variants' => $shape->variants,
+                        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)),
+                        'render_shape' => $shape->key,
+                        'url' => $this->normalizeUrl($url),
+                    ],
+                )
+                ->all())
+            ->sortBy(static fn (array $candidate): string => $candidate['render_shape'] . "\0" . $candidate['url'])
+            ->values();
+
+        return $coverage;
+    }
+
+    /** @param Collection<int, SiteDomain> $siteDomains */
+    private function belongsToSite(string $url, Collection $siteDomains): bool
+    {
+        $host = parse_url($url, PHP_URL_HOST);
+        $path = parse_url($url, PHP_URL_PATH);
+
+        if (! is_string($host)) {
+            return false;
+        }
+
+        $normalizedHost = strtolower($host);
+        $normalizedPath = '/' . ltrim(is_string($path) ? $path : '', '/');
+
+        return $siteDomains->contains(static function (SiteDomain $siteDomain) use ($normalizedHost, $normalizedPath): bool {
+            if (! is_string($siteDomain->domain) || strtolower($siteDomain->domain) !== $normalizedHost) {
+                return false;
+            }
+
+            $domainPath = trim((string) $siteDomain->path, '/');
+
+            return $domainPath === ''
+                || $normalizedPath === '/' . $domainPath
+                || str_starts_with($normalizedPath, '/' . $domainPath . '/');
+        });
     }
 
     private function generationDisabled(Model $pageable): bool
@@ -206,6 +335,11 @@ final class ResolveCriticalCssCoverageAction
     private function usesUniqueArtifact(Model $pageable): bool
     {
         return data_get($pageable->getAttribute('meta'), 'frontend_optimizer.unique_critical_css') === true;
+    }
+
+    private function scalarKey(mixed $value): int|string|null
+    {
+        return is_int($value) || is_string($value) ? $value : null;
     }
 
     private function isCanonicalRepresentative(Model $pageable): bool

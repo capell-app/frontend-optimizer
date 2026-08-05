@@ -90,7 +90,11 @@ final class CriticalCssGeneratorRuntime
             return is_executable($binary) ? $binary : null;
         }
 
-        $resolved = $this->executableFinder->find($binary);
+        try {
+            $resolved = $this->executableFinder->find($binary);
+        } catch (Throwable) {
+            return null;
+        }
 
         return is_string($resolved) && $resolved !== '' ? $resolved : null;
     }
