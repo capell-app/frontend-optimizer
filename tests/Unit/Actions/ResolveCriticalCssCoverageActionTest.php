@@ -16,7 +16,9 @@ use Capell\FrontendOptimizer\Actions\ResolveCriticalCssCoverageAction;
 use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Data\RouteRenderShapeData;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Support\ViteCssBundle;
 use Capell\FrontendOptimizer\Tests\Fixtures\StaticRouteRenderShapeProvider;
+use Capell\FrontendOptimizer\Tests\Fixtures\StaticViteCssBundle;
 use Illuminate\Support\Facades\Cache;
 
 it('selects one canonical public URL per render shape plus explicitly unique pages', function (): void {
@@ -140,6 +142,61 @@ it('merges registered route shapes into site coverage', function (): void {
             'url' => 'https://example.test/marketplace/browse',
         ])
         ->and($routeFingerprint['route_signature'] ?? null)->toBeString();
+});
+
+it('invalidates a route signature when the built css bundle digest changes', function (): void {
+    config()->set('capell-frontend-optimizer.route_critical_css', true);
+    $language = Language::factory()->create();
+    $theme = Theme::factory()->create();
+    $site = Site::factory()->language($language)->theme($theme)->create();
+    SiteDomain::factory()->default()->site($site)->language($language)->create([
+        'domain' => 'example.test',
+        'scheme' => 'https',
+    ]);
+    $layout = Layout::factory()->site($site)->create();
+    $page = Page::factory()->site($site)->layout($layout)->create();
+    PageUrl::factory()->site($site)->language($language)->page($page)->create(['url' => '/']);
+    app()->instance(RouteRenderShapeProvider::class, new StaticRouteRenderShapeProvider([
+        new RouteRenderShapeData(
+            key: 'route:marketplace.browse',
+            routeName: 'marketplace.browse',
+            representativeUrls: ['https://example.test/marketplace/browse'],
+            cssBundle: 'resources/css/marketplace.css',
+        ),
+    ]));
+
+    $signatureFor = function (string $digest) use ($page, $site, $language, $layout, $theme): ?string {
+        Cache::flush();
+        app()->instance(ViteCssBundle::class, new StaticViteCssBundle($digest));
+
+        $coverage = ResolveCriticalCssCoverageAction::run(
+            new FrontendResourceContextData(
+                page: $page,
+                site: $site,
+                language: $language,
+                layout: $layout,
+                theme: $theme,
+                runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
+            ),
+            OptimizationScope::Site,
+            'https://example.test',
+        );
+
+        $fingerprint = collect($coverage->fingerprint)->firstWhere('render_shape', 'route:marketplace.browse');
+
+        return is_array($fingerprint) && is_string($fingerprint['route_signature'] ?? null)
+            ? $fingerprint['route_signature']
+            : null;
+    };
+
+    $before = $signatureFor('aaaaaaaaaaaaaaaa');
+    $after = $signatureFor('bbbbbbbbbbbbbbbb');
+    $repeat = $signatureFor('aaaaaaaaaaaaaaaa');
+
+    expect($before)->toBeString();
+    expect($after)->toBeString();
+    expect($after)->not->toBe($before);
+    expect($repeat)->toBe($before);
 });
 
 it('does not resolve or fingerprint route coverage while route critical css is disabled', function (): void {

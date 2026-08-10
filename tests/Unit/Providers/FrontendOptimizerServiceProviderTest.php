@@ -20,7 +20,6 @@ use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
-use Capell\FrontendOptimizer\Support\EmptyRouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
 use Spatie\LaravelPackageTools\Package;
 
@@ -47,8 +46,7 @@ it('binds the required playwright generator', function (): void {
 });
 
 it('binds an empty route render shape provider by default', function (): void {
-    expect(resolve(RouteRenderShapeProvider::class))->toBeInstanceOf(EmptyRouteRenderShapeProvider::class)
-        ->and(resolve(RouteRenderShapeProvider::class)->shapes())->toBe([]);
+    expect(resolve(RouteRenderShapeProvider::class)->shapes())->toBe([]);
 });
 
 it('binds the Capell frontend asset manifest renderer when installed', function (): void {

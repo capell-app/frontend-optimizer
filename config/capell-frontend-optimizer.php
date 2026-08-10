@@ -29,10 +29,6 @@ return [
     // the fingerprinted frontend asset plan.
     'template_version' => '1',
 
-    'critical_eligible_handles' => [
-        'theme-foundation:css',
-    ],
-
     'pruning' => [
         // Failed profiles are debris rather than history, so they clear on a
         // much shorter horizon than the general retention window.

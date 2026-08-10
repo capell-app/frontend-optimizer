@@ -13,6 +13,7 @@ use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Data\CriticalCssCoverageData;
 use Capell\FrontendOptimizer\Data\RouteRenderShapeData;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Support\ViteCssBundle;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -52,7 +53,13 @@ final class ResolveCriticalCssCoverageAction
     use AsFake;
     use AsObject;
 
-    public function __construct(private readonly RouteRenderShapeProvider $routeRenderShapes) {}
+    /** @var array<string, string> */
+    private array $cssBundleDigests = [];
+
+    public function __construct(
+        private readonly RouteRenderShapeProvider $routeRenderShapes,
+        private readonly ViteCssBundle $viteBundle,
+    ) {}
 
     public function handle(
         FrontendResourceContextData $context,
@@ -265,6 +272,7 @@ final class ResolveCriticalCssCoverageAction
                         'unique' => false,
                         'route_signature' => hash('sha256', json_encode([
                             'css_bundle' => $shape->cssBundle,
+                            'css_bundle_digest' => $this->cssBundleDigest($shape->cssBundle),
                             'key' => $shape->key,
                             'route_name' => $shape->routeName,
                             'variants' => $shape->variants,
@@ -278,6 +286,29 @@ final class ResolveCriticalCssCoverageAction
             ->values();
 
         return $coverage;
+    }
+
+    /**
+     * Content digest of the built CSS bundle, so a front-end rebuild that changes
+     * the bundle invalidates every route artifact that inlines it.
+     *
+     * A missing manifest means the bundle cannot be resolved at all; the renderer
+     * already falls back to blocking CSS in that state, so a stable marker keeps
+     * coverage resolution from throwing rather than masking a live regression.
+     */
+    private function cssBundleDigest(string $bundle): string
+    {
+        if (array_key_exists($bundle, $this->cssBundleDigests)) {
+            return $this->cssBundleDigests[$bundle];
+        }
+
+        try {
+            $digest = $this->viteBundle->digest($bundle);
+        } catch (Throwable) {
+            $digest = 'unresolved';
+        }
+
+        return $this->cssBundleDigests[$bundle] = $digest;
     }
 
     /** @param Collection<int, SiteDomain> $siteDomains */
