@@ -149,6 +149,51 @@ it('renders resource hints before optimized assets', function (): void {
         ->toContain('<link rel="stylesheet" href="/build/base.css">');
 });
 
+it('keeps a stable fallback while a deferred critical stylesheet recovers', function (): void {
+    Storage::fake('local');
+    config()->set('capell-frontend.stylesheet_recovery', [
+        'enabled' => true,
+        'fallback_url' => '/build/fallback/resources/css/capell/frontend.css',
+        'runtime_url' => '/vendor/capell-frontend/stylesheet-recovery.js',
+    ]);
+
+    $profileData = ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [
+            FrontendAssetSet::make()->css(
+                handle: 'hero',
+                path: '/build/assets/frontend-old.css',
+                loadingStrategy: AssetLoadingStrategy::Deferred,
+                slot: AssetSlot::AboveFold,
+                criticalEligible: true,
+            ),
+        ],
+    );
+    $profile = PersistRenderProfileAction::run($profileData);
+    $profile->forceFill([
+        'critical_css_path' => 'capell/frontend-optimizer/critical-css/recovery.css',
+        'status' => OptimizationStatus::Generated->value,
+    ])->save();
+    putValidCriticalCss(
+        'capell/frontend-optimizer/critical-css/recovery.css',
+        '.hero { display: grid; }',
+        ['/build/assets/frontend-old.css'],
+    );
+
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
+    $runtimePosition = strpos($html, 'stylesheet-recovery.js');
+    $stylesheetPosition = strpos($html, 'frontend-old.css');
+    throw_if($runtimePosition === false || $stylesheetPosition === false, RuntimeException::class, 'Recovery markup is incomplete.');
+
+    expect($html)
+        ->toContain('<script src="/vendor/capell-frontend/stylesheet-recovery.js" data-capell-stylesheet-recovery-runtime></script>')
+        ->toContain('data-capell-stylesheet-recovery')
+        ->toContain('data-capell-stylesheet-fallback="/build/fallback/resources/css/capell/frontend.css"')
+        ->and($runtimePosition)
+        ->toBeLessThan($stylesheetPosition);
+});
+
 it('drops stored asset and hint URLs outside the configured public asset origins', function (): void {
     config()->set('app.url', 'https://example.test');
     config()->set('app.asset_url', 'https://cdn.example.test');
@@ -221,7 +266,8 @@ it('renders normal stylesheet output when critical css is disabled globally', fu
     $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
     expect($html)
-        ->toContain('<link rel="stylesheet" href="/build/hero.css">')
+        ->toContain('<link rel="stylesheet" href="/build/hero.css"')
+        ->toContain('data-capell-stylesheet-recovery')
         ->not->toContain('data-critical-css');
 });
 
@@ -258,7 +304,8 @@ it('does not inline critical css for disabled page types', function (): void {
     $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
     expect($html)
-        ->toContain('<link rel="stylesheet" href="/build/hero.css">')
+        ->toContain('<link rel="stylesheet" href="/build/hero.css"')
+        ->toContain('data-capell-stylesheet-recovery')
         ->not->toContain('data-critical-css');
 });
 
@@ -284,7 +331,8 @@ it('falls back to normal critical stylesheets until generated css is available',
 
     $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
-    expect($html)->toContain('<link rel="stylesheet" href="/build/hero.css">')
+    expect($html)->toContain('<link rel="stylesheet" href="/build/hero.css"')
+        ->and($html)->toContain('data-capell-stylesheet-recovery')
         ->and($html)->not->toContain('<style>');
 });
 
@@ -463,6 +511,7 @@ it('falls back to a blocking stylesheet when the capture manifest is missing or 
 
     $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
 
-    expect($html)->toContain('<link rel="stylesheet" href="/build/hero.css">')
+    expect($html)->toContain('<link rel="stylesheet" href="/build/hero.css"')
+        ->toContain('data-capell-stylesheet-recovery')
         ->not->toContain('data-critical-css');
 })->with(['missing', 'mismatched']);

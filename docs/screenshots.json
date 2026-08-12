@@ -3,8 +3,34 @@
     "composerName": "capell-app/frontend-optimizer",
     "generatedFor": "deployment-screenshot-runner",
     "requiresInstalledPackage": true,
+    "auditStatus": "authentic-installed-app-captured",
+    "auditReason": "Required Marketplace evidence is captured from Frontend Optimizer's real Critical CSS extender on the installed Page edit form.",
     "outputDirectory": "packages/frontend-optimizer/docs/screenshots",
     "entries": [
+        {
+            "id": "frontend-optimizer-critical-css-page-settings",
+            "title": "Frontend Optimizer Critical CSS page settings.",
+            "package": "frontend-optimizer",
+            "surface": "admin",
+            "targetType": "admin-surface",
+            "target": "PageResource/EditPage:FrontendOptimizerCriticalCss",
+            "scenario": "admin-form",
+            "url": "/pages/{first-record}/edit",
+            "waitFor": "[data-tab-key=\"frontend-optimizer-critical-css\"][aria-selected=\"true\"]",
+            "user": "admin",
+            "required": true,
+            "evidenceKind": "installed-app-filament-capture",
+            "notes": "Captured from the real installed Page edit form after opening Frontend Optimizer's Critical CSS tab. No fixture route or generated-artifact preview is used.",
+            "useCase": "An editor configures per-page critical CSS coverage and delivery behaviour.",
+            "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-critical-css-page-settings.png",
+            "darkScreenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-critical-css-page-settings-dark.png",
+            "beforeWait": [
+                {
+                    "type": "click",
+                    "selector": "[data-tab-key=\"frontend-optimizer-critical-css\"]"
+                }
+            ]
+        },
         {
             "id": "frontend-optimizer-profile-assets",
             "title": "Frontend Optimizer profile asset output.",
@@ -82,5 +108,6 @@
             "useCase": "An operator confirms stale optimization profiles were pruned without affecting active public pages.",
             "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-prune-command-output.png"
         }
-    ]
+    ],
+    "notes": "Runtime and CLI tests remain the non-visual proof for emitted asset tags, critical CSS generation, render-profile storage, and pruning."
 }

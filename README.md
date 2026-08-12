@@ -33,10 +33,11 @@ Evidence: [`src/Actions/ResolveOptimizationScopeAction.php`](src/Actions/Resolve
 
 Screenshot contract: `docs/screenshots.json`.
 
+![Frontend Optimizer Critical CSS page settings](docs/screenshots/frontend-optimizer-critical-css-page-settings.png)
+
 ![Frontend Optimizer profile asset output](docs/screenshots/frontend-optimizer-profile-assets.png)
 
-![Illustrative frontend optimizer critical CSS output preview](docs/screenshots/frontend-optimizer-critical-css-output.png)
-
+- Frontend Optimizer Critical CSS page settings (admin, required authentic evidence).
 - Frontend Optimizer profile asset output (frontend, required evidence).
 - Illustrative frontend optimizer critical CSS output preview (frontend, required evidence).
 - Frontend Optimizer settings (frontend, supplementary evidence).
@@ -52,10 +53,10 @@ Screenshot contract: `docs/screenshots.json`.
 - Settings classes: `FrontendOptimizerSettings`.
 - Models: `FrontendCriticalCssArtifact`, `FrontendOptimizationRun`, `FrontendRenderProfile`.
 - Filament classes: `FrontendOptimizerPageTypeConfigurator`, `FrontendOptimizerLayoutSchemaExtender`, `FrontendOptimizerPageSchemaExtender`, `FrontendOptimizerSiteSchemaExtender`, `FrontendOptimizerSettingsSchema`, `CriticalCssScopeFields`.
-- Extension contracts: `CriticalCssGenerator`, `OptimizingFrontendResourcePlanRenderer`.
+- Extension contracts: `CriticalCssGenerator`, `OptimizingFrontendResourcePlanRenderer`, `RouteRenderShapeProvider`.
 - Listeners: `CaptureCriticalCssPageTypeOptOut`.
-- Actions: `AuditCssDebtAction`, `BuildFrontendBundleReportAction`, `BuildOptimizedImageMarkupAction`, `ClaimCriticalCssGenerationAction`, `GenerateCriticalCssAction`, `GenerateCriticalCssArtifactsAction`, `InvalidateGeneratedCriticalCssCacheAction`, `PersistCriticalCssArtifactAction`, `PersistRenderProfileAction`, `PrepareRenderProfileAction`, `PruneRenderProfilesAction`, `RecordCriticalCssGenerationFailureAction`, `and 10 more`.
-- Data objects: `CriticalCssArtifactData`, `CriticalCssArtifactStateData`, `CriticalCssCoverageData`, `CriticalCssUrlStatusData`, `FrontendAssetDefinitionData`, `FrontendResourceHintData`, `GenerateCriticalCssArtifactsResultData`, `PruneRenderProfilesResultData`, `RenderProfileData`.
+- Actions: `AuditCssDebtAction`, `BuildFrontendBundleReportAction`, `BuildOptimizedImageMarkupAction`, `ClaimCriticalCssGenerationAction`, `GenerateCriticalCssAction`, `GenerateCriticalCssArtifactsAction`, `InvalidateGeneratedCriticalCssCacheAction`, `PersistCriticalCssArtifactAction`, `PersistRenderProfileAction`, `PrepareRenderProfileAction`, `PruneRenderProfilesAction`, `PruneStaleRouteRenderProfilesAction`, `and 12 more`.
+- Data objects: `CriticalCssArtifactData`, `CriticalCssArtifactStateData`, `CriticalCssCoverageData`, `CriticalCssUrlStatusData`, `FrontendAssetDefinitionData`, `FrontendResourceHintData`, `GenerateCriticalCssArtifactsResultData`, `PruneRenderProfilesResultData`, `RenderProfileData`, `RouteRenderShapeData`.
 - Jobs: `GenerateCriticalCssJob`.
 - Command signatures: `capell:frontend-optimizer:generate-critical-css`, `capell:frontend-optimizer:prune-profiles`, `capell:frontend-optimizer:status`.
 - Scheduled commands: `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair (everyFiveMinutes; manifest declared)`.
@@ -108,7 +109,7 @@ Screenshot contract: `docs/screenshots.json`.
 
 1. Install the package: `composer require capell-app/frontend-optimizer`.
 2. Run the required setup: `php artisan migrate`.
-3. Open `/screenshot-fixtures/frontend-optimizer/frontend-optimizer-profile-assets` and confirm the public output renders without admin state.
+3. Open the package admin surface at `/pages/{first-record}/edit` and confirm Frontend Optimizer is available.
 
 ## Next Steps
 

@@ -77,6 +77,16 @@ For a site artifact, Capell chooses one enabled public URL for each distinct pag
 
 Public rendering must not block on generation. Until CSS exists, `RenderProfileAssetRenderer` renders normal stylesheet output for the profile. If generation fails, `GenerateCriticalCssAction` records the failed run and leaves rendering on the fallback path.
 
+Generated critical CSS is also retained when the deferred full stylesheet itself fails to load. Critical-eligible links carry Core's stylesheet-recovery metadata and load `/vendor/capell-frontend/stylesheet-recovery.js` before the stylesheet. The runtime:
+
+- keeps the generated critical CSS in place;
+- loads the host's stable fallback stylesheet;
+- marks the document `data-frontend-styles="fallback"` so the shell can remain explicitly degraded;
+- retries the intended hashed URL with bounded delays; and
+- replaces the fallback with the intended full stylesheet as soon as that URL succeeds.
+
+The default stable fallback is Core's unbranded base stylesheet. Branded applications should point `capell-frontend.stylesheet_recovery.fallback_url` at an atomically published full bundle. A fallback cannot repair a permanently deleted hash by itself, so the web server must retain content-hashed Vite assets across the complete HTML cache and rollback window. See Core's Frontend server configuration for the host contract.
+
 ## Route render shapes
 
 Non-CMS public layouts can opt into the same generated critical-CSS pipeline by binding `RouteRenderShapeProvider` and rendering their stylesheet with `<x-frontend-optimizer::optimized-assets bundle="resources/css/app.css" />`. The package binds an empty provider by default and keeps `route_critical_css` disabled by default, so existing CMS-only installations do not change.

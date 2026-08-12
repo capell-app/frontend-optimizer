@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Support;
 
+use Capell\Frontend\Support\Assets\StylesheetRecoveryRenderer;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactStateAction;
 use Capell\FrontendOptimizer\Actions\WarnBlockingCriticalCssFallbackAction;
 use Capell\FrontendOptimizer\Data\CriticalCssArtifactStateData;
@@ -20,6 +21,7 @@ class RenderProfileAssetRenderer
         private readonly CriticalCssSettings $criticalCssSettings,
         private readonly CriticalCssArtifactValidator $artifactValidator,
         private readonly CriticalCssInlineFormatter $criticalCssInlineFormatter,
+        private readonly StylesheetRecoveryRenderer $stylesheetRecovery,
     ) {}
 
     public function render(FrontendRenderProfile $profile): HtmlString
@@ -31,6 +33,10 @@ class RenderProfileAssetRenderer
             $profile->status,
             $profile->signature,
         );
+
+        if ($this->profileRequiresStylesheetRecovery($profile)) {
+            $html[] = $this->stylesheetRecovery->runtimeTag();
+        }
 
         foreach ($this->resourceHintsFromProfile($profile) as $hint) {
             $html[] = $this->renderResourceHint($hint);
@@ -178,24 +184,43 @@ class RenderProfileAssetRenderer
     {
         $href = $this->escape($this->safePublicUrl($this->stringValue($asset, 'path')));
         $strategy = AssetLoadingStrategy::tryFrom($this->stringValue($asset, 'loading_strategy')) ?? AssetLoadingStrategy::Deferred;
+        $recoveryAttributes = ($asset['critical_eligible'] ?? false) === true
+            ? $this->stylesheetRecovery->linkAttributes()
+            : '';
 
         if ($href === '') {
             return '';
         }
 
         if ($this->shouldBlockUntilCriticalCssExists($asset, $hasInlineCriticalCss)) {
-            return sprintf('<link rel="stylesheet" href="%s">', $href);
+            return sprintf('<link rel="stylesheet" href="%s"%s>', $href, $recoveryAttributes);
         }
 
         return match ($strategy) {
-            AssetLoadingStrategy::Critical => $hasInlineCriticalCss ? '' : sprintf('<link rel="stylesheet" href="%s">', $href),
-            AssetLoadingStrategy::Blocking => sprintf('<link rel="stylesheet" href="%s">', $href),
-            AssetLoadingStrategy::Preload => sprintf('<link rel="preload" as="style" href="%s" data-deferred-stylesheet onload="this.onload=null;this.rel=\'stylesheet\'"><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $href),
+            AssetLoadingStrategy::Critical => $hasInlineCriticalCss ? '' : sprintf('<link rel="stylesheet" href="%s"%s>', $href, $recoveryAttributes),
+            AssetLoadingStrategy::Blocking => sprintf('<link rel="stylesheet" href="%s"%s>', $href, $recoveryAttributes),
+            AssetLoadingStrategy::Preload => sprintf('<link rel="preload" as="style" href="%s"%s data-deferred-stylesheet onload="this.onload=null;this.rel=\'stylesheet\'"><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $recoveryAttributes, $href),
             AssetLoadingStrategy::Deferred,
             AssetLoadingStrategy::Lazy,
             AssetLoadingStrategy::Interaction,
-            AssetLoadingStrategy::Idle => sprintf('<link rel="stylesheet" href="%s" media="print" data-deferred-stylesheet onload="this.media=\'all\'"><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $href),
+            AssetLoadingStrategy::Idle => sprintf('<link rel="stylesheet" href="%s"%s media="print" data-deferred-stylesheet onload="this.media=\'all\'"><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $recoveryAttributes, $href),
         };
+    }
+
+    private function profileRequiresStylesheetRecovery(FrontendRenderProfile $profile): bool
+    {
+        if (! $this->stylesheetRecovery->enabled()) {
+            return false;
+        }
+
+        foreach ($this->assetsFromProfile($profile) as $asset) {
+            if (($asset['kind'] ?? null) === AssetKind::Css->value
+                && ($asset['critical_eligible'] ?? false) === true) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param array<string, mixed> $asset */

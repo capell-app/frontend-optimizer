@@ -23,6 +23,8 @@ When the package is installed, `FrontendOptimizerServiceProvider` binds Capell's
 
 The Foundation theme stylesheet (`theme-foundation:css`) is marked as critical-CSS eligible and rendered with a deferred loading strategy once generated critical CSS exists. Until that file exists, the renderer falls back to a blocking stylesheet link for the eligible stylesheet so public pages do not flash unstyled content. Other manifest CSS remains blocking, and JavaScript remains deferred/module output.
 
+If a deferred full stylesheet returns an error after critical CSS has been generated, the renderer uses Capell Frontend's stable stylesheet-recovery runtime. Critical CSS remains active, the configured stable fallback is loaded, and the intended full stylesheet is retried and promoted automatically when it becomes available. Frontend Optimizer requires `capell-app/frontend` 1.0.34 or newer for this runtime contract.
+
 Asset render profiles and critical CSS artifacts have separate content-addressed hashes. Equivalent CSS coverage can therefore share one artifact even when profiles have different JavaScript. Changes to the relevant site, theme, layout, representative page, asset graph, coverage, or extraction settings produce a new missing artifact; the next visit uses blocking CSS and queues regeneration. If preparation cannot run safely, the package falls back to Capell frontend's default renderer.
 
 ## Build and Render a Profile

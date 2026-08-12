@@ -223,9 +223,9 @@
         "summary": "Faster first paint for public Capell pages: automatic above-the-fold critical CSS extracted from your real rendered pages, plus smart deferring of non-critical CSS and JavaScript.",
         "screenshots": [
             {
-                "path": "docs/assets/marketplace/extension-card.jpg",
-                "alt": "Frontend Optimizer extension preview image",
-                "caption": "Frontend Optimizer extension preview"
+                "path": "docs/screenshots/frontend-optimizer-critical-css-page-settings.png",
+                "alt": "Frontend Optimizer Critical CSS controls on the installed Page edit form",
+                "caption": "Configure page-level critical CSS coverage and delivery on a real installed content surface"
             }
         ],
         "categories": ["foundation", "frontend"]
