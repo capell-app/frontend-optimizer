@@ -101,6 +101,12 @@ const colorSchemes = Array.isArray(payload.color_schemes)
           ['light', 'dark'].includes(scheme),
       )
     : ['light', 'dark']
+const privateRequestBasicAuth =
+    typeof process.env.CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH ===
+        'string' &&
+    process.env.CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH.length > 0
+        ? process.env.CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH
+        : null
 
 if (targets.length === 0) {
     throw new Error('Missing validated critical CSS generation targets.')
@@ -164,6 +170,11 @@ const capture = async ({ target }) => {
                   ),
               )
             : {}
+    const privateRequestAuthorization =
+        typeof target.request_url === 'string' &&
+        privateRequestBasicAuth !== null
+            ? privateRequestBasicAuth
+            : null
     const browserHTTPHeaders = Object.fromEntries(
         Object.entries(extraHTTPHeaders).filter(
             ([header]) => header.toLowerCase() !== 'host',
@@ -195,7 +206,18 @@ const capture = async ({ target }) => {
             requestUrl.origin === privateRequestUrl.origin &&
             privateRequestUrl.origin === targetUrl.origin
         ) {
-            await route.continue()
+            if (privateRequestAuthorization === null) {
+                await route.continue()
+
+                return
+            }
+
+            await route.continue({
+                headers: {
+                    ...route.request().headers(),
+                    Authorization: privateRequestAuthorization,
+                },
+            })
 
             return
         }
@@ -205,6 +227,9 @@ const capture = async ({ target }) => {
                 headers: {
                     ...route.request().headers(),
                     ...extraHTTPHeaders,
+                    ...(privateRequestAuthorization === null
+                        ? {}
+                        : { Authorization: privateRequestAuthorization }),
                     host: target.host,
                 },
             })
@@ -225,6 +250,9 @@ const capture = async ({ target }) => {
                 headers: {
                     ...route.request().headers(),
                     ...extraHTTPHeaders,
+                    ...(privateRequestAuthorization === null
+                        ? {}
+                        : { Authorization: privateRequestAuthorization }),
                     host: target.host,
                 },
             })

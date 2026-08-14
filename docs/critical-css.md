@@ -148,6 +148,16 @@ The extension settings page is backed by `FrontendOptimizerSettings` and `Fronte
 
 The Node binary still comes from config and can be overridden with `CAPELL_FRONTEND_OPTIMIZER_NODE`. Private-network targets remain blocked in production; local environments enable registered private targets by default, and can override that with `CAPELL_FRONTEND_OPTIMIZER_ALLOW_PRIVATE_TARGETS`.
 
+When a staging origin is protected by Site Lockdown's HTTP Basic mode, enable the opt-in credentials only for the staging warm command:
+
+```dotenv
+CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH_ENABLED=true
+CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH_USERNAME=capell
+CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH_PASSWORD=...
+```
+
+The generator sends `Authorization: Basic …` to the configured loopback request origin while preserving the canonical `Host`, `X-Forwarded-Host`, and `X-Forwarded-Proto` headers. The credential is passed to the short-lived Node process through its environment and is not written to the JSON payload or failure messages. Leave the flag and credentials unset in production.
+
 ## Verification
 
 Run the package tests from the repository root:

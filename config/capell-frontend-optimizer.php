@@ -41,12 +41,47 @@ return [
     ],
 
     'playwright' => [
+        'target_headers' => (static function (): array {
+            $raw = Env::get('CAPELL_FRONTEND_OPTIMIZER_TARGET_HEADERS_JSON');
+
+            if (! is_string($raw) || trim($raw) === '') {
+                return [];
+            }
+
+            $headers = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+
+            if (! is_array($headers) || array_is_list($headers)) {
+                throw new InvalidArgumentException('CAPELL_FRONTEND_OPTIMIZER_TARGET_HEADERS_JSON must be a JSON object.');
+            }
+
+            foreach ($headers as $name => $value) {
+                if (
+                    ! is_string($name)
+                    || trim($name) === ''
+                    || ! is_string($value)
+                    || $value === ''
+                    || strtolower($name) === 'host'
+                ) {
+                    throw new InvalidArgumentException('CAPELL_FRONTEND_OPTIMIZER_TARGET_HEADERS_JSON must contain non-empty string values and must not set Host.');
+                }
+            }
+
+            return $headers;
+        })(),
         'allow_private_network_targets' => Env::get(
             'CAPELL_FRONTEND_OPTIMIZER_ALLOW_PRIVATE_TARGETS',
             Env::get('APP_ENV') === 'local',
         ),
         'private_target_address' => Env::get('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_TARGET_ADDRESS'),
         'private_target_scheme' => Env::get('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_TARGET_SCHEME'),
+        'private_request_basic_auth' => [
+            // Keep this disabled unless a staging origin is explicitly protected
+            // by HTTP Basic authentication. The credential is passed to the
+            // short-lived Playwright process, never written into its payload.
+            'enabled' => Env::get('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH_ENABLED', false),
+            'username' => Env::get('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH_USERNAME'),
+            'password' => Env::get('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH_PASSWORD'),
+        ],
         'node_binary' => Env::get('CAPELL_FRONTEND_OPTIMIZER_NODE', 'node'),
         'browsers_path' => Env::get('PLAYWRIGHT_BROWSERS_PATH'),
         'script' => Env::get('CAPELL_FRONTEND_OPTIMIZER_SCRIPT'),
