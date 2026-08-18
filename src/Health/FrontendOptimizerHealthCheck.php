@@ -192,7 +192,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
         }
 
         return $statuses->map(function (CriticalCssUrlStatusData $status): DoctorCheckResultData {
-            $passed = $status->state === CriticalCssArtifactState::Exists;
+            $passed = $status->state->isDeliverable();
 
             return new DoctorCheckResultData(
                 label: (string) __('capell-frontend-optimizer::health.artifact_state.label', ['url' => $status->url]),
