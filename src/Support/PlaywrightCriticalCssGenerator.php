@@ -123,6 +123,18 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             $environment['CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH'] = $privateRequestBasicAuth;
         }
 
+        $privateRequestOrigin = getenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN');
+        $privateRequestBypassSecret = getenv('CAPELL_HTML_CACHE_INTERNAL_BYPASS_SECRET');
+
+        if (
+            is_string($privateRequestOrigin)
+            && $privateRequestOrigin !== ''
+            && is_string($privateRequestBypassSecret)
+            && $privateRequestBypassSecret !== ''
+        ) {
+            $environment['CAPELL_HTML_CACHE_INTERNAL_BYPASS_SECRET'] = $privateRequestBypassSecret;
+        }
+
         return $environment !== [] ? $environment : null;
     }
 
@@ -229,7 +241,8 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             $targetParts = parse_url($url);
             $path = is_array($targetParts) && is_string($targetParts['path'] ?? null) ? $targetParts['path'] : '/';
             $query = is_array($targetParts) && is_string($targetParts['query'] ?? null) ? '?' . $targetParts['query'] : '';
-            $target['request_url'] = rtrim($privateRequestOrigin, '/') . '/' . ltrim($path, '/') . $query;
+            $target['request_url'] = rtrim($privateRequestOrigin, '/') . '/' . ltrim($path, '/') . $query
+                . ($query === '' ? '?' : '&') . 'without_html_cache=1';
             $target['headers'] = array_merge($configuredHeaders, [
                 'Host' => $host,
                 'X-Forwarded-Host' => $host,

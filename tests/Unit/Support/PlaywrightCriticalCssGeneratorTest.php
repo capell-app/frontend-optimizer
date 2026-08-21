@@ -78,6 +78,9 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
         assetSets: $assetSets,
         urls: ['https://example.com/', 'https://example.com/pricing'],
     ));
+    $signature = $artifact->signature;
+    $signature['urls'] = ['https://example.com', 'https://example.com/pricing?variant=tablet'];
+    $artifact->signature = $signature;
 
     $criticalCssPath = resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact);
     $payload = json_decode(
@@ -98,10 +101,10 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
         'address' => '127.0.0.1',
     ]]);
     expect($payload['color_schemes'])->toBe(['light', 'dark']);
-    expect(array_column($payload['targets'], 'url'))->toBe(['https://example.com', 'https://example.com/pricing']);
+    expect(array_column($payload['targets'], 'url'))->toBe(['https://example.com', 'https://example.com/pricing?variant=tablet']);
     expect(array_column($payload['targets'], 'request_url'))->toBe([
-        'http://127.0.0.1:18992/',
-        'http://127.0.0.1:18992/pricing',
+        'http://127.0.0.1:18992/?without_html_cache=1',
+        'http://127.0.0.1:18992/pricing?variant=tablet&without_html_cache=1',
     ]);
     expect($firstTarget['headers'])->toBe([
         'Authorization' => 'Basic redacted',
@@ -150,6 +153,7 @@ it('passes opt-in staging Basic authentication to Playwright without persisting 
     await fs.writeFile(`${outputPath}.payload.json`, JSON.stringify({
         payload,
         authorization: process.env.CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH ?? null,
+        html_cache_bypass_secret: process.env.CAPELL_HTML_CACHE_INTERNAL_BYPASS_SECRET ?? null,
     }));
     JS_WRAP);
 
@@ -162,6 +166,7 @@ it('passes opt-in staging Basic authentication to Playwright without persisting 
         'password' => 'do-not-persist-this-password',
     ]);
     putenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN=http://127.0.0.1:18992');
+    putenv('CAPELL_HTML_CACHE_INTERNAL_BYPASS_SECRET=do-not-persist-this-cache-secret');
     config()->set('app.asset_url', 'http://127.0.0.1:4173/assets');
     SiteDomain::factory()->create(['domain' => 'example.com', 'scheme' => 'https']);
 
@@ -191,6 +196,7 @@ it('passes opt-in staging Basic authentication to Playwright without persisting 
         throw_unless(is_array($captureTarget), RuntimeException::class, 'Expected the serialized target array.');
 
         expect($capture['authorization'])->toBe('Basic ' . base64_encode('staging-capture:do-not-persist-this-password'))
+            ->and($capture['html_cache_bypass_secret'] ?? null)->toBe('do-not-persist-this-cache-secret')
             ->and($captureTarget['headers'] ?? null)->toBe([
                 'Host' => 'example.com',
                 'X-Forwarded-Host' => 'example.com',
@@ -198,9 +204,11 @@ it('passes opt-in staging Basic authentication to Playwright without persisting 
             ])
             ->and(json_encode($capturePayload, JSON_THROW_ON_ERROR))
             ->not->toContain('do-not-persist-this-password')
+            ->not->toContain('do-not-persist-this-cache-secret')
             ->not->toContain('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH');
     } finally {
         putenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN');
+        putenv('CAPELL_HTML_CACHE_INTERNAL_BYPASS_SECRET');
     }
 });
 
