@@ -12,6 +12,7 @@ use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Illuminate\Contracts\Queue\Job as JobContract;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -383,6 +384,45 @@ it('redacts provider failures before encrypted persistence and queue serializati
         ->and(is_string($rawMessage) ? $rawMessage : '')->not->toContain('[redacted-url]')
         ->and(serialize(new GenerateCriticalCssJob((int) $artifactKey, (int) $profileKey)))
         ->not->toContain('url-secret');
+});
+
+it('passes the real generation exception to the queue failure handler on the final attempt', function (): void {
+    $artifact = criticalCssArtifact('profile-final-attempt');
+    $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(),
+        'hash' => 'profile-final-attempt',
+        'scope' => OptimizationScope::Layout->value,
+        'signature' => ['assets' => []],
+        'status' => OptimizationStatus::Pending->value,
+    ]);
+    $generator = new class implements CriticalCssGenerator
+    {
+        public function generate(FrontendCriticalCssArtifact $artifact): string
+        {
+            unset($artifact);
+
+            throw new RuntimeException('Expected eligible stylesheet was absent from the rendered document.');
+        }
+    };
+
+    $failedException = null;
+    $queueJob = Mockery::mock(JobContract::class);
+    $queueJob->shouldReceive('attempts')->andReturn(3);
+    $queueJob->shouldReceive('fail')
+        ->once()
+        ->with(Mockery::on(function (mixed $exception) use (&$failedException): bool {
+            $failedException = $exception;
+
+            return $exception instanceof RuntimeException;
+        }));
+
+    $job = new GenerateCriticalCssJob($artifact->id, $profile->id);
+    $job->setJob($queueJob);
+    $job->handle(new GenerateCriticalCssAction($generator));
+
+    assert($failedException instanceof RuntimeException);
+
+    expect($failedException->getMessage())->toContain('Expected eligible stylesheet was absent');
 });
 
 function criticalCssArtifact(

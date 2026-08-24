@@ -10,6 +10,7 @@ use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactStateAction;
 use Capell\FrontendOptimizer\Exceptions\UnreachableCriticalCssTargetException;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CriticalCssFailureRedactor;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Bus\Queueable;
@@ -77,6 +78,25 @@ class GenerateCriticalCssJob implements ShouldQueue
                 'critical_css_artifact_id' => $this->criticalCssArtifactId,
                 'reason' => $exception->getMessage(),
             ]);
+        } catch (Throwable $throwable) {
+            // Because this job declares retryUntil(), the worker can defer the
+            // final failure until a later pickup and replace the real exception
+            // with a retry-ceiling wrapper. Fail here on the last attempt we are
+            // willing to make so failed_jobs.exception retains the actual error.
+            if ($this->job !== null && $this->retriesAreExhausted()) {
+                Log::error('Critical CSS generation failed on its final attempt.', [
+                    'critical_css_artifact_id' => $this->criticalCssArtifactId,
+                    'render_profile_id' => $this->renderProfileId,
+                    'attempts' => $this->job->attempts(),
+                    'reason' => app(CriticalCssFailureRedactor::class)->redact($throwable->getMessage()),
+                ]);
+
+                $this->fail($throwable);
+
+                return;
+            }
+
+            throw $throwable;
         }
     }
 
@@ -97,6 +117,40 @@ class GenerateCriticalCssJob implements ShouldQueue
             'critical_css_artifact_id' => $this->criticalCssArtifactId,
             'render_profile_id' => $this->renderProfileId,
             'exception_class' => $throwable === null ? null : $throwable::class,
+            'exception_message' => $throwable === null
+                ? null
+                : app(CriticalCssFailureRedactor::class)->redact($throwable->getMessage()),
         ]);
+    }
+
+    /**
+     * Whether the attempt that just failed was the last one worth making.
+     *
+     * True when $tries is spent, or when the next backoff would land after the
+     * retry deadline (at which point the worker would fail the job with a
+     * retry-ceiling wrapper rather than the real error).
+     */
+    private function retriesAreExhausted(): bool
+    {
+        $attempts = $this->job?->attempts() ?? 0;
+
+        if ($attempts >= $this->tries) {
+            return true;
+        }
+
+        return CarbonImmutable::now()
+            ->addSeconds($this->backoffSecondsAfterAttempt($attempts))
+            ->greaterThanOrEqualTo($this->retryDeadline);
+    }
+
+    private function backoffSecondsAfterAttempt(int $attempts): int
+    {
+        if ($this->backoff === []) {
+            return 0;
+        }
+
+        $index = max(0, min($attempts - 1, count($this->backoff) - 1));
+
+        return $this->backoff[$index];
     }
 }
