@@ -163,6 +163,7 @@
             "redactedOutputClasses": [
                 "Capell\\FrontendOptimizer\\Actions\\GenerateCriticalCssAction",
                 "Capell\\FrontendOptimizer\\Actions\\GenerateCriticalCssArtifactsAction",
+                "Capell\\FrontendOptimizer\\Jobs\\GenerateCriticalCssJob",
                 "Capell\\FrontendOptimizer\\Support\\CriticalCssFailureRedactor"
             ],
             "plaintextJustifications": []
