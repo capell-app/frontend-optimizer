@@ -80,10 +80,11 @@ it('keeps marketplace screenshots aligned with the committed runner captures', f
         ->values();
 
     expect($marketplaceScreenshotPaths)->toBe([
-        'docs/assets/marketplace/extension-card.jpg',
+        'docs/screenshots/frontend-optimizer-critical-css-page-settings.png',
     ]);
 
     expect($contractPaths->all())->toBe([
+        'docs/screenshots/frontend-optimizer-critical-css-page-settings.png',
         'docs/screenshots/frontend-optimizer-profile-assets.png',
         'docs/screenshots/frontend-optimizer-critical-css-output.png',
     ]);
