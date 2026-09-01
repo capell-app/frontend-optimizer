@@ -9,8 +9,11 @@ use Capell\Admin\Contracts\Extenders\PageSchemaExtender;
 use Capell\Admin\Contracts\Extenders\SiteSchemaExtender;
 use Capell\Admin\Data\AdminSurfaceContributionData;
 use Capell\Admin\Data\Extensions\ExtensionManagementSurfaceData;
+use Capell\Admin\Enums\AdminSurfaceContributionType;
 use Capell\Admin\Enums\ConfiguratorTypeEnum;
 use Capell\Admin\Facades\CapellAdmin;
+use Capell\Admin\Filament\Plugin\CapellAdminPlugin;
+use Capell\Admin\Support\AdminSurfaceContributionRegistry;
 use Capell\Core\Facades\CapellCore;
 use Capell\Core\Support\Packages\AbstractPackageServiceProvider;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
@@ -36,6 +39,7 @@ use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\EmptyRouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
 use Capell\FrontendOptimizer\View\Components\OptimizedAssets;
+use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Override;
@@ -66,6 +70,7 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
             ]);
     }
 
+    #[Override]
     public function registeringPackage(): void
     {
         parent::registeringPackage();
@@ -119,11 +124,31 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
         $this->app->tag(FrontendOptimizerLayoutSchemaExtender::class, LayoutSchemaExtender::TAG);
         $this->app->tag(FrontendOptimizerSiteSchemaExtender::class, SiteSchemaExtender::TAG);
 
-        CapellAdmin::contributeToAdminSurface(AdminSurfaceContributionData::configurator(
-            class: FrontendOptimizerPageTypeConfigurator::class,
-            group: ConfiguratorTypeEnum::Blueprint->value,
-            name: FrontendOptimizerPageTypeConfigurator::getKey(),
-        ));
+        // Frontend Optimizer intentionally extends the canonical Page blueprint
+        // configurator with critical-CSS controls. The panel owns the point at
+        // which the canonical configurator is materialised, so defer this
+        // supported replacement until the panel is serving.
+        CapellAdmin::serving(function (): void {
+            if (! Filament::getCurrentPanel()?->hasPlugin(CapellAdminPlugin::ID)) {
+                return;
+            }
+
+            $registry = $this->app->make(AdminSurfaceContributionRegistry::class);
+            $key = 'configurator:' . ConfiguratorTypeEnum::Blueprint->value . ':' . FrontendOptimizerPageTypeConfigurator::getKey();
+            $contributions = $registry->all()[AdminSurfaceContributionType::Configurator->value] ?? [];
+
+            if (! isset($contributions[$key])) {
+                return;
+            }
+
+            $registry->replace(AdminSurfaceContributionData::configurator(
+                class: FrontendOptimizerPageTypeConfigurator::class,
+                group: ConfiguratorTypeEnum::Blueprint->value,
+                name: FrontendOptimizerPageTypeConfigurator::getKey(),
+                owner: self::$packageName,
+                source: self::class,
+            ));
+        });
     }
 
     private function registerCacheInvalidationDependencies(): void
