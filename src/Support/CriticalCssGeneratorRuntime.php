@@ -55,11 +55,11 @@ final class CriticalCssGeneratorRuntime
             '-e',
             "process.stdout.write(require('playwright').chromium.executablePath())",
         ], dirname(__DIR__, 2), $runtimeEnvironment);
-        $browsersManifestPath = dirname(__DIR__, 2) . '/node_modules/playwright-core/browsers.json';
+        $browsersManifestPath = $this->browsersManifestPath();
 
         if ($nodeVersion === null
             || $browserExecutable === null
-            || ! $this->files->isFile($browsersManifestPath)) {
+            || $browsersManifestPath === null) {
             return null;
         }
 
@@ -82,6 +82,38 @@ final class CriticalCssGeneratorRuntime
             'node_version' => $nodeVersion,
             'script_sha256' => $scriptFingerprint,
         ];
+    }
+
+    /**
+     * Locate the Playwright browsers manifest the generator will actually load.
+     *
+     * `require('playwright')` resolves through Node's upward `node_modules`
+     * walk, so the manifest is only package-local when this package has been
+     * installed with its own dependency tree. In the companion-package
+     * monorepo (and in CI, which runs a single root `npm ci`) the dependency is
+     * hoisted to the repository root instead, so a package-local-only lookup
+     * silently reported the runtime as unfingerprintable. Mirror Node's own
+     * resolution rather than assuming one layout.
+     */
+    private function browsersManifestPath(): ?string
+    {
+        $directory = dirname(__DIR__, 2);
+
+        while (true) {
+            $candidate = $directory . '/node_modules/playwright-core/browsers.json';
+
+            if ($this->files->isFile($candidate)) {
+                return $candidate;
+            }
+
+            $parent = dirname($directory);
+
+            if ($parent === $directory) {
+                return null;
+            }
+
+            $directory = $parent;
+        }
     }
 
     private function resolveExecutable(string $binary): ?string
