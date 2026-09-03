@@ -186,19 +186,16 @@ it('keeps a stable fallback while a deferred critical stylesheet recovers', func
     $stylesheetPosition = strpos($html, 'frontend-old.css');
     throw_if($runtimePosition === false || $stylesheetPosition === false, RuntimeException::class, 'Recovery markup is incomplete.');
 
-    // Assert the two things this package actually depends on - the runtime's
-    // source and its marker attribute - rather than the exact tag string.
-    //
-    // The tag is emitted by capell-app/frontend, not by this package (see
-    // docs/assets-and-render-profiles.md: "requires capell-app/frontend 1.0.34
-    // or newer for this runtime contract"). When that package added `defer`,
-    // consistent with its documented "JavaScript remains deferred/module
-    // output" behaviour, this assertion broke on an attribute frontend-optimizer
-    // has no opinion about. Pinning another package's exact markup makes this
-    // suite fail on legitimate upstream improvements.
+    // The exact tag matters, and `defer` in particular is a correctness bug, not
+    // a style choice: the recovery runtime works purely by registering
+    // capture-phase 'error'/'load' listeners and performs no retrospective scan.
+    // A deferred script executes only after the document is parsed, by which
+    // point the recovery-eligible <link> has already been requested and may have
+    // already fired its error event - so recovery silently never fires for the
+    // one case it exists to handle. capell-app/frontend 1.0.51 removed `defer`
+    // (capell#533); this assertion is what pins that ordering guarantee.
     expect($html)
-        ->toContain('src="/vendor/capell-frontend/stylesheet-recovery.js"')
-        ->toContain('data-capell-stylesheet-recovery-runtime')
+        ->toContain('<script src="/vendor/capell-frontend/stylesheet-recovery.js" data-capell-stylesheet-recovery-runtime></script>')
         ->toContain('data-capell-stylesheet-recovery')
         ->toContain('data-capell-stylesheet-fallback="/build/fallback/resources/css/capell/frontend.css"')
         ->and($runtimePosition)
