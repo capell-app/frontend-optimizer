@@ -54,6 +54,15 @@ class PrepareRenderProfileAction
             label: $label,
         );
         $artifact = PersistCriticalCssArtifactAction::run($artifactData);
+
+        if ($artifact->wasRecentlyCreated) {
+            // A brand new artifact row means this target's content signature
+            // genuinely changed — it is now the authoritative attempt for its
+            // URL(s), so any older sibling's stale failed_jobs entry is noise
+            // from a superseded attempt, not a live problem.
+            ForgetSupersededCriticalCssFailedJobsAction::run($artifact);
+        }
+
         $profile->forceFill([
             'critical_css_artifact_id' => $artifact->getKey(),
             'critical_css_path' => $artifact->critical_css_path,

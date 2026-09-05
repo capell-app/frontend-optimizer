@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Actions;
 
+use Capell\FrontendOptimizer\Data\FailedCriticalCssGenerationJobData;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CriticalCssArtifactValidator;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 
@@ -49,9 +51,24 @@ final class PruneStaleRouteRenderProfilesAction
             $staleProfile->delete();
         }
 
+        // This runs on every anonymous render of a route_critical_css-enabled
+        // route (RenderRouteOptimizedAssetsAction). Skip the failed_jobs scan
+        // entirely when there's nothing to protect — the overwhelming common
+        // case — rather than paying an unindexed payload LIKE scan per request.
+        $referencedByFailedJobs = $artifactIds === []
+            ? []
+            : array_values(ResolveFailedCriticalCssGenerationJobsAction::run()
+                ->map(static fn (FailedCriticalCssGenerationJobData $failedJob): int => $failedJob->artifactId)
+                ->unique()
+                ->all());
+
         FrontendCriticalCssArtifact::query()
             ->whereKey($artifactIds)
             ->whereDoesntHave('renderProfiles')
+            ->when(
+                $referencedByFailedJobs !== [],
+                static fn (Builder $query): Builder => $query->whereNotIn('id', $referencedByFailedJobs),
+            )
             ->get()
             ->each(function (FrontendCriticalCssArtifact $artifact): void {
                 if (is_string($artifact->critical_css_path) && $artifact->critical_css_path !== '') {

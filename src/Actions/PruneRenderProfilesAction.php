@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Actions;
 
+use Capell\FrontendOptimizer\Data\FailedCriticalCssGenerationJobData;
 use Capell\FrontendOptimizer\Data\PruneRenderProfilesResultData;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
@@ -86,13 +87,18 @@ final class PruneRenderProfilesAction
                 }
             }
 
-            foreach ($this->orphanedArtifacts($candidateArtifactIds)->get() as $artifact) {
+            $referencedByFailedJobs = array_values(ResolveFailedCriticalCssGenerationJobsAction::run()
+                ->map(static fn (FailedCriticalCssGenerationJobData $failedJob): int => $failedJob->artifactId)
+                ->unique()
+                ->all());
+
+            foreach ($this->orphanedArtifacts($candidateArtifactIds, $referencedByFailedJobs)->get() as $artifact) {
                 if ($artifact instanceof FrontendCriticalCssArtifact) {
                     $deletedFiles += $this->deleteArtifact($artifact);
                 }
             }
 
-            foreach ($this->orphanedArtifactsOlderThan($cutoff)->get() as $artifact) {
+            foreach ($this->orphanedArtifactsOlderThan($cutoff, $referencedByFailedJobs)->get() as $artifact) {
                 if ($artifact instanceof FrontendCriticalCssArtifact) {
                     $deletedFiles += $this->deleteArtifact($artifact);
                 }
@@ -197,22 +203,38 @@ final class PruneRenderProfilesAction
 
     /**
      * @param  list<int>  $artifactIds
+     * @param  list<int>  $excludeIds  Artifacts a `failed_jobs` entry still
+     *                                 references — pruning these would strand
+     *                                 `ReconcileRecoveredCriticalCssFailedJobsAction` on the App side,
+     *                                 which needs the row's signature to know what URL the failed job
+     *                                 targeted.
      * @return Builder<FrontendCriticalCssArtifact>
      */
-    private function orphanedArtifacts(array $artifactIds): Builder
+    private function orphanedArtifacts(array $artifactIds, array $excludeIds = []): Builder
     {
         return FrontendCriticalCssArtifact::query()
             ->whereKey(array_values(array_unique($artifactIds)))
             ->whereDoesntHave('renderProfiles')
+            ->when(
+                $excludeIds !== [],
+                static fn (Builder $query): Builder => $query->whereNotIn('id', $excludeIds),
+            )
             ->orderBy('id');
     }
 
-    /** @return Builder<FrontendCriticalCssArtifact> */
-    private function orphanedArtifactsOlderThan(CarbonImmutable $cutoff): Builder
+    /**
+     * @param  list<int>  $excludeIds
+     * @return Builder<FrontendCriticalCssArtifact>
+     */
+    private function orphanedArtifactsOlderThan(CarbonImmutable $cutoff, array $excludeIds = []): Builder
     {
         return FrontendCriticalCssArtifact::query()
             ->whereDoesntHave('renderProfiles')
             ->where('updated_at', '<', $cutoff)
+            ->when(
+                $excludeIds !== [],
+                static fn (Builder $query): Builder => $query->whereNotIn('id', $excludeIds),
+            )
             ->orderBy('id');
     }
 

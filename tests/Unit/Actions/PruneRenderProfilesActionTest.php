@@ -12,10 +12,19 @@ use Capell\Core\Models\Theme;
 use Capell\FrontendOptimizer\Actions\PruneRenderProfilesAction;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
+use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+require_once __DIR__ . '/../../Support/FailedJobsFixture.php';
+
+beforeEach(function (): void {
+    frontendOptimizerEnsureFailedJobsTable();
+});
 
 it('reports stale render profiles without deleting rows or files during dry runs', function (): void {
     Storage::fake('local');
@@ -200,6 +209,53 @@ it('immediately prunes profiles for explicitly inaccessible pages', function ():
         ->and($result->deletedNonCanonicalProfiles)->toBe(1)
         ->and(FrontendRenderProfile::query()->whereKey($profile->getKey())->exists())->toBeFalse()
         ->and(FrontendCriticalCssArtifact::query()->whereKey($artifact->getKey())->exists())->toBeFalse();
+});
+
+it('does not prune an orphaned artifact still referenced by a failed job', function (): void {
+    Storage::fake('local');
+    $artifact = FrontendCriticalCssArtifact::query()->create([
+        'hash' => hash('sha256', 'orphan-referenced'),
+        'scope' => OptimizationScope::PageUrl->value,
+        'signature' => ['urls' => ['https://example.test/orphan-referenced']],
+        'status' => OptimizationStatus::Failed->value,
+    ]);
+    $artifact->forceFill(['updated_at' => now()->subDays(45)])->saveQuietly();
+    DB::table('failed_jobs')->insert([
+        'connection' => 'database',
+        'exception' => 'unreachable',
+        'failed_at' => now(),
+        'payload' => json_encode([
+            'data' => [
+                'command' => sprintf(
+                    'O:1:"x":2:{s:21:"criticalCssArtifactId";i:%d;s:15:"renderProfileId";i:1;}',
+                    $artifact->id,
+                ),
+            ],
+            'displayName' => GenerateCriticalCssJob::class,
+        ], JSON_THROW_ON_ERROR),
+        'queue' => 'default',
+        'uuid' => (string) Str::uuid(),
+    ]);
+
+    $result = PruneRenderProfilesAction::run(retentionDays: 30);
+
+    expect($result->deletedFiles)->toBe(0)
+        ->and(FrontendCriticalCssArtifact::query()->whereKey($artifact->getKey())->exists())->toBeTrue();
+});
+
+it('prunes an orphaned artifact once its failed job is gone', function (): void {
+    Storage::fake('local');
+    $artifact = FrontendCriticalCssArtifact::query()->create([
+        'hash' => hash('sha256', 'orphan-unreferenced'),
+        'scope' => OptimizationScope::PageUrl->value,
+        'signature' => ['urls' => ['https://example.test/orphan-unreferenced']],
+        'status' => OptimizationStatus::Failed->value,
+    ]);
+    $artifact->forceFill(['updated_at' => now()->subDays(45)])->saveQuietly();
+
+    PruneRenderProfilesAction::run(retentionDays: 30);
+
+    expect(FrontendCriticalCssArtifact::query()->whereKey($artifact->getKey())->exists())->toBeFalse();
 });
 
 /** @param null|array<string, mixed> $signature */

@@ -19,6 +19,13 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+require_once __DIR__ . '/../../Support/FailedJobsFixture.php';
+
+beforeEach(function (): void {
+    frontendOptimizerEnsureFailedJobsTable();
+});
 
 function frontendOptimizerManifestPath(FrontendRenderProfile $profile): string
 {
@@ -367,6 +374,49 @@ it('keys artifacts from content inputs so timestamp churn is stable and a theme 
         ->and($themeAAfterAssetChange->critical_css_artifact_id)->not->toBe($themeA->critical_css_artifact_id)
         ->and($themeBAfterThemeAChange->critical_css_artifact_id)->toBe($themeB->critical_css_artifact_id)
         ->and(FrontendCriticalCssArtifact::query()->count())->toBe(3);
+});
+
+it('forgets a stale sibling failed job once a fresh artifact supersedes the same route', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+
+    $prepareForUrl = static fn (string $asset): FrontendRenderProfile => PrepareRenderProfileAction::run(
+        scope: OptimizationScope::PageUrl,
+        context: ['page' => ['id' => 99]],
+        assetSets: [FrontendAssetSet::make()->css('theme', $asset, AssetLoadingStrategy::Critical, criticalEligible: true)],
+        url: 'https://example.test/superseded',
+    );
+
+    $firstProfile = $prepareForUrl('/build/theme.111.css');
+    $staleArtifact = $firstProfile->criticalCssArtifact;
+    throw_unless($staleArtifact instanceof FrontendCriticalCssArtifact, RuntimeException::class);
+
+    $staleUuid = (string) Str::uuid();
+    DB::table('failed_jobs')->insert([
+        'connection' => 'database',
+        'exception' => 'unreachable',
+        'failed_at' => now(),
+        'payload' => json_encode([
+            'data' => [
+                'command' => sprintf(
+                    'O:1:"x":2:{s:21:"criticalCssArtifactId";i:%d;s:15:"renderProfileId";i:%d;}',
+                    $staleArtifact->id,
+                    $firstProfile->id,
+                ),
+            ],
+            'displayName' => GenerateCriticalCssJob::class,
+        ], JSON_THROW_ON_ERROR),
+        'queue' => 'default',
+        'uuid' => $staleUuid,
+    ]);
+
+    // Content changed for the same URL, so this creates a fresh sibling
+    // artifact rather than reusing the stale one.
+    $secondProfile = $prepareForUrl('/build/theme.222.css');
+
+    expect($secondProfile->critical_css_artifact_id)->not->toBe($staleArtifact->id)
+        ->and(DB::table('failed_jobs')->where('uuid', $staleUuid)->exists())->toBeFalse();
 });
 
 it('does not update an unchanged render profile on each render', function (): void {
