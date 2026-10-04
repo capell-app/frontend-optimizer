@@ -12,11 +12,15 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Override;
 
 final class FrontendOptimizerSettingsSchema implements HasSchema
 {
+    /** @return list<Component> */
+    #[Override]
     public static function make(Schema $configurator): array
     {
         return [
@@ -36,12 +40,14 @@ final class FrontendOptimizerSettingsSchema implements HasSchema
                     ),
                     Select::make('profile_scope')
                         ->label(__('capell-frontend-optimizer::settings.profile_scope'))
+                        ->helperText(__('capell-frontend-optimizer::settings.profile_scope_helper'))
                         ->options(collect(OptimizationScope::cases())->mapWithKeys(
                             static fn (OptimizationScope $scope): array => [$scope->value => $scope->name],
                         )->all())
                         ->default(OptimizationScope::PageUrl->value),
                     TextInput::make('max_inline_css_bytes')
                         ->label(__('capell-frontend-optimizer::settings.max_inline_css_bytes'))
+                        ->helperText(__('capell-frontend-optimizer::settings.max_inline_css_bytes_helper'))
                         ->integer()
                         ->minValue(1),
                     TagsInput::make('viewports')
@@ -50,17 +56,21 @@ final class FrontendOptimizerSettingsSchema implements HasSchema
                         ->columnSpanFull(),
                     TextInput::make('fold_multiplier')
                         ->label(__('capell-frontend-optimizer::settings.fold_multiplier'))
+                        ->helperText(__('capell-frontend-optimizer::settings.fold_multiplier_helper'))
                         ->numeric()
                         ->minValue(0.1),
                     TextInput::make('extra_fold_pixels')
                         ->label(__('capell-frontend-optimizer::settings.extra_fold_pixels'))
+                        ->helperText(__('capell-frontend-optimizer::settings.extra_fold_pixels_helper'))
                         ->integer()
                         ->minValue(0),
                     Select::make('playwright_wait_strategy')
                         ->label(__('capell-frontend-optimizer::settings.playwright_wait_strategy'))
+                        ->helperText(__('capell-frontend-optimizer::settings.playwright_wait_strategy_helper'))
                         ->options(PlaywrightWaitStrategy::class),
                     TextInput::make('playwright_timeout')
                         ->label(__('capell-frontend-optimizer::settings.playwright_timeout'))
+                        ->helperText(__('capell-frontend-optimizer::settings.playwright_timeout_helper'))
                         ->integer()
                         ->minValue(1)
                         ->suffix(__('capell-admin::form.seconds')),

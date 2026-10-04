@@ -170,6 +170,43 @@ it('does not enrol inactive or redirect page URLs', function (string $state): vo
     Bus::assertNotDispatched(GenerateCriticalCssJob::class);
 })->with(['inactive', 'redirect']);
 
+it('optimizes every page rendered in one process, not just the first', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+
+    // The HTML cache refresh renders hundreds of pages through the HTTP kernel in
+    // one CLI process. The kernel swaps the request; the singleton renderer must
+    // follow it rather than keep the URL it saw first.
+    $renderer = resolve(CapellFrontendResourcePlanRenderer::class);
+    $first = optimizerResourceContext();
+    $firstRendered = $renderer->render(optimizerResourcePlan(), $first);
+
+    if (! $first->site instanceof Site || ! $first->layout instanceof Layout || ! $first->language instanceof Language) {
+        throw new RuntimeException('Expected the first context to contain a site, layout and language.');
+    }
+    $secondPage = Page::factory()->site($first->site)->layout($first->layout)->create();
+    $secondUrl = PageUrl::factory()->site($first->site)->language($first->language)->page($secondPage)->create([
+        'status' => true,
+        'type' => null,
+        'url' => '/optimizer-second',
+    ]);
+    $second = new FrontendResourceContextData(
+        page: $secondPage,
+        site: $first->site,
+        language: $first->language,
+        layout: $first->layout,
+        theme: $first->theme,
+        runtime: $first->runtime,
+    );
+    app()->instance('request', Request::create($secondUrl->fullUrl()));
+    $secondRendered = $renderer->render(optimizerResourcePlan(), $second);
+
+    expect($firstRendered->headHtml)->toContain('critical-css-navigation.js')
+        ->and($secondRendered->headHtml)->toContain('critical-css-navigation.js')
+        ->and(FrontendRenderProfile::query()->count())->toBe(2);
+});
+
 it('reports optimizer failures once and returns the exact fallback rendering', function (): void {
     Storage::fake('local');
     Bus::fake();

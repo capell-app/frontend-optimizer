@@ -32,7 +32,6 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
         private readonly DefaultFrontendResourcePlanRenderer $fallbackRenderer,
         private readonly CanonicalPageUrlMatcher $canonicalPageUrlMatcher,
         private readonly CriticalCssSettings $criticalCssSettings,
-        private readonly UrlGenerator $url,
     ) {}
 
     public function render(FrontendResourcePlanData $plan, FrontendResourceContextData $context): RenderedFrontendResourcesData
@@ -48,7 +47,13 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
         }
 
         try {
-            $currentUrl = $this->url->current();
+            // This renderer is a singleton, while Core binds UrlGenerator to an
+            // instance built from the request current when it is resolved. A
+            // generator captured at construction kept the first request's URL,
+            // so every later page rendered in the same process (the HTML cache
+            // refresh renders hundreds) failed the canonical match and silently
+            // fell back to the blocking stylesheet without critical CSS.
+            $currentUrl = resolve(UrlGenerator::class)->current();
 
             if (! $this->canonicalPageUrlMatcher->matches($context->page, $currentUrl)) {
                 return $fallback;

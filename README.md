@@ -10,8 +10,6 @@ Frontend Optimizer builds deterministic render profiles and generates critical C
 
 Developers configure optimization defaults and scope overrides through existing settings and content schemas. Public pages receive profile assets and verified critical CSS without exposing optimization or authoring metadata.
 
-Evidence: [`capell.json`](capell.json), [`src/Models/FrontendRenderProfile.php`](src/Models/FrontendRenderProfile.php), [`src/Models/FrontendCriticalCssArtifact.php`](src/Models/FrontendCriticalCssArtifact.php), [`src/Actions/GenerateCriticalCssArtifactsAction.php`](src/Actions/GenerateCriticalCssArtifactsAction.php), [`docs/screenshots.json`](docs/screenshots.json), [`src/Filament/Settings/FrontendOptimizerSettingsSchema.php`](src/Filament/Settings/FrontendOptimizerSettingsSchema.php), [`src/Filament/Extenders/FrontendOptimizerPageSchemaExtender.php`](src/Filament/Extenders/FrontendOptimizerPageSchemaExtender.php), [`tests/Unit/Support/RenderProfileAssetRendererTest.php`](tests/Unit/Support/RenderProfileAssetRendererTest.php).
-
 Status details:
 
 - Status: Available
@@ -26,8 +24,6 @@ Status details:
 **For developers:** Actions separate scope resolution, profile persistence, asset rendering, critical CSS generation, and retention, while the full stylesheet remains blocking until a fresh artifact exists.
 
 **For teams:** Teams start with a safe page-URL default, can opt into broader layout or site scopes where appropriate, and regenerate or prune artifacts after frontend changes.
-
-Evidence: [`src/Actions/ResolveOptimizationScopeAction.php`](src/Actions/ResolveOptimizationScopeAction.php), [`src/Actions/PersistRenderProfileAction.php`](src/Actions/PersistRenderProfileAction.php), [`src/Actions/RenderProfileAssetsAction.php`](src/Actions/RenderProfileAssetsAction.php), [`tests/Unit/Actions/GenerateCriticalCssArtifactsActionTest.php`](tests/Unit/Actions/GenerateCriticalCssArtifactsActionTest.php), [`docs/admin-guide.md`](docs/admin-guide.md), [`src/Filament/Extenders/FrontendOptimizerSiteSchemaExtender.php`](src/Filament/Extenders/FrontendOptimizerSiteSchemaExtender.php), [`src/Actions/PruneRenderProfilesAction.php`](src/Actions/PruneRenderProfilesAction.php), [`tests/Unit/Filament/FrontendOptimizerPageTypeConfiguratorTest.php`](tests/Unit/Filament/FrontendOptimizerPageTypeConfiguratorTest.php).
 
 ## Screens And Workflow
 
@@ -104,15 +100,18 @@ Screenshot contract: `docs/screenshots.json`.
 - `BuildFrontendBundleReportAction`
 - `BuildOptimizedImageMarkupAction`
 - `ClaimCriticalCssGenerationAction`
+- `DeferCriticalCssGenerationAction`
 - `ForgetSupersededCriticalCssFailedJobsAction`
 - `GenerateCriticalCssAction`
 - `GenerateCriticalCssArtifactsAction`
 - `InvalidateGeneratedCriticalCssCacheAction`
+- `PauseCriticalCssGenerationAction`
 - `PersistCriticalCssArtifactAction`
 - `PersistRenderProfileAction`
 - `PrepareRenderProfileAction`
 - `PruneRenderProfilesAction`
 - `PruneStaleRouteRenderProfilesAction`
+- `ReclassifySupersededCriticalCssGenerationAction`
 - `RecordCriticalCssGenerationFailureAction`
 - `RenderProfileAssetsAction`
 - `RenderRouteOptimizedAssetsAction`
@@ -124,6 +123,7 @@ Screenshot contract: `docs/screenshots.json`.
 - `ResolveFailedCriticalCssGenerationJobsAction`
 - `ResolveOptimizationScopeAction`
 - `ResolveRenderProfileAction`
+- `ResumeCriticalCssGenerationAction`
 - `StoreRenderProfileManifestAction`
 - `WarnBlockingCriticalCssFallbackAction`
 
@@ -148,7 +148,9 @@ Screenshot contract: `docs/screenshots.json`.
 ### Command signatures
 
 - `capell:frontend-optimizer:generate-critical-css`
+- `capell:frontend-optimizer:pause-generation`
 - `capell:frontend-optimizer:prune-profiles`
+- `capell:frontend-optimizer:resume-generation`
 - `capell:frontend-optimizer:status`
 
 ### Scheduled commands
@@ -159,7 +161,9 @@ Screenshot contract: `docs/screenshots.json`.
 ### Console command classes
 
 - `GenerateCriticalCssArtifactsCommand`
+- `PauseCriticalCssGenerationCommand`
 - `PruneRenderProfilesCommand`
+- `ResumeCriticalCssGenerationCommand`
 - `StatusCriticalCssArtifactsCommand`
 
 ### Manifest contributions
@@ -203,7 +207,7 @@ Screenshot contract: `docs/screenshots.json`.
 - Settings: `Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings`.
 - Queues or schedules: scheduled commands `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair --probe-storage (everyFiveMinutes; manifest declared)`; queue jobs `GenerateCriticalCssJob`.
 - Cache tags: `frontend-optimizer`.
-- Commands: `capell:frontend-optimizer:generate-critical-css`, `capell:frontend-optimizer:prune-profiles`, `capell:frontend-optimizer:status`.
+- Commands: `capell:frontend-optimizer:generate-critical-css`, `capell:frontend-optimizer:pause-generation`, `capell:frontend-optimizer:prune-profiles`, `capell:frontend-optimizer:resume-generation`, `capell:frontend-optimizer:status`.
 
 ## Common Pitfalls
 
@@ -227,7 +231,7 @@ Screenshot contract: `docs/screenshots.json`.
 ## Quick Start
 
 1. Install the package: `composer require capell-app/frontend-optimizer`.
-2. Open the package admin surface at `/pages/{first-record}/edit` and confirm Frontend Optimizer is available.
+2. Open the package admin surface at `/admin/pages/{first-record}/edit` and confirm Frontend Optimizer is available.
 
 ## Next Steps
 
@@ -243,6 +247,5 @@ Screenshot contract: `docs/screenshots.json`.
 - [Capell documentation design system](../../docs/DESIGN_SYSTEM.md)
 - [Capell and package ERD notes](../../docs/erd/capell-and-package-erds.md)
 - Related packages: [Media Library](../media-library/README.md).
-- Focused tests: `vendor/bin/pest packages/frontend-optimizer/tests --configuration=phpunit.xml`.
 
 <!-- prettier-ignore-end -->
