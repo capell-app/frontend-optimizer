@@ -72,9 +72,3 @@ Render stored assets from Blade after the manifest has been persisted:
 Critical CSS runtime settings are stored under the `frontend_optimizer` settings group. They include `enable_critical_css`, `automatic_generation`, `profile_scope`, `viewports`, `fold_multiplier`, `extra_fold_pixels`, `playwright_wait_strategy`, `playwright_timeout`, and `max_inline_css_bytes`.
 
 Successful generation updates the shared artifact and every attached render profile, then asks the frontend cache invalidation registry to refresh cached public output.
-
-## Verification
-
-```bash
-vendor/bin/pest packages/frontend-optimizer/tests --configuration=phpunit.xml
-```

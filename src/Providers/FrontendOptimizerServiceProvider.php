@@ -14,7 +14,6 @@ use Capell\Admin\Enums\ConfiguratorTypeEnum;
 use Capell\Admin\Facades\CapellAdmin;
 use Capell\Admin\Filament\Plugin\CapellAdminPlugin;
 use Capell\Admin\Support\AdminSurfaceContributionRegistry;
-use Capell\Core\Facades\CapellCore;
 use Capell\Core\Support\Packages\AbstractPackageServiceProvider;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\Frontend\Events\FrontendContextResolved;
@@ -90,24 +89,14 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
 
     }
 
-    public function packageRegistered(): void
-    {
-        $this->app->booted(function (): void {
-            if (! $this->isPackageInstalled()) {
-                return;
-            }
+    public function packageRegistered(): void {}
 
-            $this->app->singleton(FrontendResourcePlanRenderer::class, CapellFrontendResourcePlanRenderer::class);
-            $this->registerSettings();
-            $this->registerAdminSurface();
-            $this->registerCacheInvalidationDependencies();
-        });
-    }
-
-    #[Override]
-    protected function isPackageInstalled(): bool
+    protected function bootInstalledRuntime(): void
     {
-        return CapellCore::isPackageInstalled(self::$packageName);
+        $this->app->singleton(FrontendResourcePlanRenderer::class, CapellFrontendResourcePlanRenderer::class);
+        $this->registerSettings();
+        $this->registerAdminSurface();
+        $this->registerCacheInvalidationDependencies();
     }
 
     private function registerSettings(): void

@@ -218,11 +218,3 @@ CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH_PASSWORD=...
 ```
 
 The generator sends `Authorization: Basic …` to the configured loopback request origin while preserving the canonical `Host`, `X-Forwarded-Host`, and `X-Forwarded-Proto` headers. The credential is passed to the short-lived Node process through its environment and is not written to the JSON payload or failure messages. Leave the flag and credentials unset in production.
-
-## Verification
-
-Run the package tests from the repository root:
-
-```bash
-vendor/bin/pest packages/frontend-optimizer/tests --configuration=phpunit.xml
-```
