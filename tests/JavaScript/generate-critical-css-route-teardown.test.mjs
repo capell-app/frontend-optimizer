@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
+const directory = path.dirname(fileURLToPath(import.meta.url))
+const generatorPath = path.resolve(
+    directory,
+    '../../resources/js/generate-critical-css.mjs',
+)
+const loaderPath = path.join(
+    directory,
+    'fixtures/generate-critical-css-route-teardown-loader.mjs',
+)
+
+const runGenerator = async (documentStatus) => {
+    const temporaryDirectory = await mkdtemp(
+        path.join(os.tmpdir(), 'capell-critical-css-teardown-'),
+    )
+    const payloadPath = path.join(temporaryDirectory, 'payload.json')
+    const outputPath = path.join(temporaryDirectory, 'critical.css')
+    const observationPath = path.join(temporaryDirectory, 'observations.json')
+
+    await writeFile(
+        payloadPath,
+        JSON.stringify({
+            eligible_stylesheet_paths: ['/build/hero.css'],
+            targets: [
+                {
+                    address: '127.0.0.1',
+                    headers: {
+                        Host: 'public.example.test',
+                        'X-Forwarded-Host': 'public.example.test',
+                        'X-Forwarded-Proto': 'https',
+                    },
+                    host: 'public.example.test',
+                    request_url:
+                        'http://127.0.0.1:18992/landing?without_html_cache=1',
+                    url: 'https://public.example.test/landing',
+                },
+            ],
+        }),
+    )
+
+    const result = await execFileAsync(
+        process.execPath,
+        ['--loader', loaderPath, generatorPath, payloadPath, outputPath],
+        {
+            env: {
+                ...process.env,
+                CAPELL_CAPTURE_OBSERVATION_PATH: observationPath,
+                CAPELL_ROUTE_TEARDOWN_STATUS: String(documentStatus),
+            },
+        },
+    ).then(
+        ({ stderr }) => ({ code: 0, stderr }),
+        (error) => ({ code: error.code, stderr: error.stderr }),
+    )
+
+    const readObservations = async () =>
+        JSON.parse(await readFile(observationPath, 'utf8'))
+    const readOutput = async () => readFile(outputPath, 'utf8')
+
+    return {
+        ...result,
+        readObservations,
+        readOutput,
+        cleanUp: () => rm(temporaryDirectory, { force: true, recursive: true }),
+    }
+}
+
+const assertNoRouteSettledTwiceOrByPlaywright = (observations) => {
+    assert.ok(observations.routes.length >= 3)
+
+    for (const route of observations.routes) {
+        assert.ok(
+            route.settles.length <= 1,
+            `${route.url} was settled ${route.settles.length} times`,
+        )
+        assert.equal(
+            route.playwrightContinues,
+            0,
+            `${route.url} escaped interception and was continued by Playwright`,
+        )
+    }
+}
+
+test('finishes a capture while slow subresources are still in flight without settling any route twice', async () => {
+    const run = await runGenerator(200)
+
+    try {
+        assert.doesNotMatch(run.stderr, /already handled|Target page/)
+        assert.equal(run.code, 0, run.stderr)
+        assert.match(await run.readOutput(), /\.hero \{ display: grid; \}/)
+
+        const observations = await run.readObservations()
+
+        assertNoRouteSettledTwiceOrByPlaywright(observations)
+        assert.deepEqual(observations.routes[0].settles, ['fulfill'])
+    } finally {
+        await run.cleanUp()
+    }
+})
+
+test('keeps an unreachable target terminal while subresources are still in flight', async () => {
+    const run = await runGenerator(404)
+
+    try {
+        assert.doesNotMatch(run.stderr, /already handled|Target page|disposed/)
+        assert.equal(run.code, 65, run.stderr)
+        assert.match(run.stderr, /Critical CSS target returned 404 response/)
+
+        assertNoRouteSettledTwiceOrByPlaywright(await run.readObservations())
+    } finally {
+        await run.cleanUp()
+    }
+})

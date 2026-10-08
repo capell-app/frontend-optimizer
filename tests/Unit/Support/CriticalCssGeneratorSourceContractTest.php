@@ -72,8 +72,18 @@ it('requires complete non-empty captures and permits only validated asset origin
         ->toContain('const response = await navigate(page, privateRequestUrl)')
         ->toContain("link.crossOrigin = 'anonymous'")
         ->toContain("link.removeAttribute('href')")
-        ->toMatch("/page\\.unrouteAll\\s*\\(\\s*\\{\\s*behavior\\s*:\\s*'wait'\\s*,?\\s*\\}\\s*\\)/")
         ->not->toContain('[401, 403, 404, 410].includes');
+});
+
+it('keeps capture routes installed until the page closes', function (): void {
+    $source = file_get_contents(dirname(__DIR__, 3) . '/resources/js/generate-critical-css.mjs');
+
+    // Removing routes while proxied requests are still in flight lets
+    // Playwright continue those requests itself, so the handler's later
+    // fulfill fails with "Route is already handled!" and kills the generator.
+    // tests/JavaScript/generate-critical-css-route-teardown.test.mjs proves the
+    // teardown behaviour; this guards against reintroducing an unroute call.
+    expect($source)->not->toMatch('/\.unroute(All)?\s*\(/');
 });
 
 it('records deterministic whole-rule truncation metadata instead of rejecting an over-budget capture', function (): void {

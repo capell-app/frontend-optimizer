@@ -1,0 +1,276 @@
+// A Playwright stand-in that settles intercepted requests the way Playwright
+// 1.61.1 does, so the generator's route teardown can be tested without a
+// browser:
+//
+// - A route settles once. Settling it again, including after Playwright
+//   settled it itself, fails with "Route is already handled!".
+// - Route events are dispatched without awaiting the handler, so a handler
+//   rejection is an unhandled rejection that ends the process.
+// - Once the page's route list is empty, the next handler to finish drops
+//   interception and Playwright continues every other in-flight route
+//   itself (Page._onRoute, then Route.removeHandler on the server).
+// - Closing the page or browser rejects in-flight fetches, rejects later
+//   settles with a target-closed error, and stalls new route events.
+//
+// After the document arrives, the page requests two module chunks that the
+// slow origin only answers once the capture has finished, as observed in
+// production. CAPELL_ROUTE_TEARDOWN_STATUS sets the document's status.
+import { writeFile } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const documentStatus = Number(process.env.CAPELL_ROUTE_TEARDOWN_STATUS ?? 200)
+const observations = { routes: [] }
+const pages = []
+
+const createPage = () => {
+    let routeHandlers = []
+    let closeCalled = false
+    let closed = false
+    let currentUrl
+    let evaluations = 0
+    let ignoreErrors = false
+    let startTeardown
+    let rejectFetches
+    const teardown = new Promise((resolve) => {
+        startTeardown = resolve
+    })
+    const fetchesRejected = new Promise((_resolve, reject) => {
+        rejectFetches = reject
+    })
+    fetchesRejected.catch(() => {})
+    const inFlight = new Set()
+    const activeInvocations = new Set()
+
+    const createRoute = (url, { isNavigation, respond }) => {
+        const record = { url, settles: [], playwrightContinues: 0 }
+        let settledByClient = false
+        let settledByServer = false
+        let markHandled
+        const handled = new Promise((resolve) => {
+            markHandled = resolve
+        })
+        observations.routes.push(record)
+
+        const settle = async (action) => {
+            if (settledByClient) {
+                throw new Error('Route is already handled!')
+            }
+
+            record.settles.push(action)
+            await delay(1)
+
+            if (closed) {
+                throw new Error(
+                    `route.${action}: Target page, context or browser has been closed`,
+                )
+            }
+
+            if (settledByServer) {
+                throw new Error(`route.${action}: Route is already handled!`)
+            }
+
+            settledByServer = true
+            settledByClient = true
+            inFlight.delete(entry)
+            markHandled()
+        }
+        const route = {
+            abort: async () => settle('abort'),
+            continue: async () => settle('continue'),
+            fetch: async () => {
+                const status = await Promise.race([respond(), fetchesRejected])
+
+                return { headers: () => ({}), status: () => status }
+            },
+            fulfill: async ({ response }) => {
+                await settle('fulfill')
+                entry.status = response.status()
+            },
+            request: () => ({
+                headers: () => ({}),
+                isNavigationRequest: () => isNavigation,
+                url: () => url,
+            }),
+        }
+        const entry = {
+            continueByPlaywright() {
+                if (settledByServer) {
+                    return
+                }
+
+                settledByServer = true
+                record.playwrightContinues += 1
+                inFlight.delete(entry)
+            },
+            handled,
+            route,
+            status: undefined,
+        }
+
+        return entry
+    }
+
+    const dropInterception = () => {
+        for (const entry of [...inFlight]) {
+            entry.continueByPlaywright()
+        }
+    }
+
+    const handleRoute = async (entry) => {
+        if (closeCalled) {
+            return
+        }
+
+        const [handler] = routeHandlers
+
+        if (handler === undefined) {
+            entry.continueByPlaywright()
+
+            return
+        }
+
+        inFlight.add(entry)
+        let complete
+        const invocation = {
+            done: new Promise((resolve) => {
+                complete = resolve
+            }),
+            threw: false,
+        }
+        activeInvocations.add(invocation)
+
+        try {
+            await Promise.all([entry.handled, handler(entry.route)])
+        } catch (error) {
+            invocation.threw = true
+
+            if (ignoreErrors) {
+                entry.continueByPlaywright()
+
+                return
+            }
+
+            throw error
+        } finally {
+            complete()
+            activeInvocations.delete(invocation)
+        }
+
+        if (routeHandlers.length === 0) {
+            dropInterception()
+        }
+    }
+
+    const dispatch = (entry) => {
+        // Playwright does not await route handlers.
+        void handleRoute(entry)
+    }
+
+    const page = {
+        async addInitScript() {},
+        async close() {
+            if (closeCalled) {
+                return
+            }
+
+            closeCalled = true
+            startTeardown()
+            rejectFetches(new Error('route.fetch: Request context disposed.'))
+            await delay(5)
+            closed = true
+        },
+        async emulateMedia() {},
+        async evaluate(_callback, argument) {
+            evaluations += 1
+
+            if (evaluations === 1) {
+                return ['/build/hero.css']
+            }
+
+            if (evaluations === 2) {
+                return [{ path: '/build/hero.css', ruleCount: 1 }]
+            }
+
+            if (argument?.stylesheetPaths) {
+                return [{ css: '.hero { display: grid; }', order: 0 }]
+            }
+        },
+        async goto(url) {
+            currentUrl = url
+            const document = createRoute(url, {
+                isNavigation: true,
+                respond: async () => documentStatus,
+            })
+            dispatch(document)
+            await document.handled
+
+            for (const [index, milliseconds] of [5, 25].entries()) {
+                dispatch(
+                    createRoute(
+                        `https://public.example.test/build/assets/chunk-${index}.js`,
+                        {
+                            isNavigation: false,
+                            respond: async () => {
+                                await teardown
+                                await delay(milliseconds)
+
+                                return 200
+                            },
+                        },
+                    ),
+                )
+            }
+
+            await delay(1)
+
+            return {
+                headers: () => ({}),
+                ok: () => document.status < 400,
+                status: () => document.status,
+            }
+        },
+        async route(_pattern, handler) {
+            routeHandlers = [handler, ...routeHandlers]
+        },
+        async setViewportSize() {},
+        async unrouteAll({ behavior } = {}) {
+            routeHandlers = []
+            startTeardown()
+
+            if (behavior === 'ignoreErrors') {
+                ignoreErrors = true
+            } else if (behavior === 'wait') {
+                await Promise.all(
+                    [...activeInvocations]
+                        .filter((invocation) => !invocation.threw)
+                        .map((invocation) => invocation.done),
+                )
+            }
+
+            dropInterception()
+        },
+        url: () => currentUrl,
+        async waitForFunction() {},
+    }
+
+    pages.push(page)
+
+    return page
+}
+
+export const chromium = {
+    async launch() {
+        return {
+            async close() {
+                await Promise.all(pages.map((page) => page.close()))
+                await writeFile(
+                    process.env.CAPELL_CAPTURE_OBSERVATION_PATH,
+                    JSON.stringify(observations),
+                )
+            },
+            async newPage() {
+                return createPage()
+            },
+        }
+    },
+}

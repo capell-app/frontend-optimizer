@@ -133,6 +133,11 @@ const browser = await chromium.launch({
             .join(', ')}`,
     ],
 })
+let browserClosing = false
+const closeBrowser = async () => {
+    browserClosing = true
+    await browser.close()
+}
 const criticalRuleOccurrences = []
 const activatedStylesheetPaths = new Set()
 const readableStylesheetPaths = new Set()
@@ -211,9 +216,7 @@ const capture = async ({ target }) => {
         ignoreHTTPSErrors: payload.ignore_https_errors === true,
         viewport: viewports[0],
     })
-    const targetRules = new Map()
-
-    await page.route('**/*', async (route) => {
+    const routeRequest = async (route) => {
         const requestUrl = new URL(route.request().url())
         const allowedOrigins = new Set([
             targetUrl.origin,
@@ -312,6 +315,33 @@ const capture = async ({ target }) => {
         }
 
         await route.continue()
+    }
+    let pageClosing = false
+
+    // The route stays installed until the page closes. Removing it first
+    // (unroute/unrouteAll, even with behavior 'wait') lets Playwright settle
+    // in-flight requests itself: once its route list is empty, the next
+    // handler to finish drops interception and Playwright continues every
+    // other in-flight route. A handler still awaiting route.fetch() then hits
+    // "route.fulfill: Route is already handled!", an unhandled rejection that
+    // kills the generator, and the continued request skips the origin
+    // allow-list. Seen with Playwright 1.61.1 against a slow origin, while
+    // module chunks were still loading at the end of a capture.
+    //
+    // Once this capture closes its page, or the run closes the browser, a
+    // route's fetch or fulfill can still race the closing target. The capture
+    // has finished or the run has already failed by then, so no route outcome
+    // can change the result: only those failures are dropped.
+    await page.route('**/*', async (route) => {
+        try {
+            await routeRequest(route)
+        } catch (error) {
+            if (pageClosing || browserClosing) {
+                return
+            }
+
+            throw error
+        }
     })
     await page.addInitScript((theme) => {
         try {
@@ -320,6 +350,20 @@ const capture = async ({ target }) => {
             // Storage may be unavailable; the document class below remains authoritative.
         }
     }, colorSchemes[0])
+    let targetRules
+
+    try {
+        targetRules = await renderTarget(page, targetUrl, privateRequestUrl)
+    } finally {
+        pageClosing = true
+        await page.close()
+    }
+
+    criticalRuleOccurrences.push(...targetRules.values())
+    successfulCaptures += 1
+}
+const renderTarget = async (page, targetUrl, privateRequestUrl) => {
+    const targetRules = new Map()
     const response = await navigate(page, privateRequestUrl)
 
     if (!response || !response.ok()) {
@@ -335,8 +379,6 @@ const capture = async ({ target }) => {
     if (
         normalizedLocation(finalUrl) !== normalizedLocation(privateRequestUrl)
     ) {
-        await page.close()
-
         throw new UnreachableTargetError(
             `Critical CSS target redirected away from its validated URL: ${targetUrl}`,
         )
@@ -975,11 +1017,7 @@ const capture = async ({ target }) => {
         }
     }
 
-    await page.unrouteAll({ behavior: 'wait' })
-    await page.close()
-
-    criticalRuleOccurrences.push(...targetRules.values())
-    successfulCaptures += 1
+    return targetRules
 }
 
 try {
@@ -998,7 +1036,7 @@ try {
     )
 } catch (error) {
     if (error instanceof UnreachableTargetError) {
-        await browser.close()
+        await closeBrowser()
         console.error(error.message)
 
         terminateProcess(UNREACHABLE_TARGET_EXIT_CODE)
@@ -1006,7 +1044,7 @@ try {
 
     throw error
 } finally {
-    await browser.close()
+    await closeBrowser()
 }
 
 if (successfulCaptures !== targets.length) {
