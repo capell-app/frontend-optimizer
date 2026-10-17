@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Support;
 
+use Capell\Core\Models\Contracts\Blueprintable;
 use Capell\Core\Models\PageUrl;
 use Illuminate\Database\Eloquent\Model;
 use Throwable;
@@ -43,6 +44,7 @@ final class CanonicalPageUrlMatcher
             $urls = [];
             $resolutionFailed = false;
             $pageUrls = PageUrl::query()
+                ->with('pageable')
                 ->where('pageable_id', $pageId)
                 ->where('pageable_type', $pageType)
                 ->where('status', true)
@@ -111,6 +113,10 @@ final class CanonicalPageUrlMatcher
     {
         if (! $page instanceof Model || ! method_exists($page, 'getBlueprint')) {
             return false;
+        }
+
+        if ($page instanceof Blueprintable) {
+            $page->loadMissing('blueprint');
         }
 
         return data_get($page->getBlueprint()->meta, 'accessible') === false;

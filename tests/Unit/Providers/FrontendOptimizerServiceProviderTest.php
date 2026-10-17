@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+namespace Capell\FrontendOptimizer\Tests\Unit\Providers;
+
 use Capell\Admin\Contracts\Extenders\LayoutSchemaExtender;
 use Capell\Admin\Contracts\Extenders\PageSchemaExtender;
 use Capell\Admin\Contracts\Extenders\SiteSchemaExtender;
@@ -35,6 +37,8 @@ use Filament\Events\ServingFilament;
 use Filament\Facades\Filament;
 use Filament\Panel;
 use Filament\PanelRegistry;
+use LogicException;
+use Override;
 use PHPUnit\Framework\Attributes\Test;
 use Spatie\LaravelPackageTools\Package;
 

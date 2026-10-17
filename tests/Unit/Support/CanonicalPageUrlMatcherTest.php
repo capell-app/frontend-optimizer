@@ -8,6 +8,8 @@ use Capell\Core\Models\PageUrl;
 use Capell\Core\Models\Site;
 use Capell\Core\Models\SiteDomain;
 use Capell\FrontendOptimizer\Support\CanonicalPageUrlMatcher;
+use Capell\Tests\Fixtures\Models\User;
+use Illuminate\Database\Eloquent\Model;
 
 it('matches only the exact active canonical URL for a page', function (): void {
     $language = Language::factory()->create();
@@ -77,4 +79,46 @@ it('distinguishes no active canonical URL from canonical URL resolution failure'
             $pageWithUnresolvableUrl->getMorphClass(),
             'https://example.test/unresolvable',
         ))->toBeNull();
+});
+
+it('resolves canonical page accessibility without lazy loading', function (bool $accessible): void {
+    $language = Language::factory()->create();
+    $site = Site::factory()->language($language)->create();
+    SiteDomain::factory()->default()->site($site)->language($language)->create();
+    $page = Page::factory()->site($site)->create();
+    $page->getBlueprint()->forceFill(['meta' => ['accessible' => $accessible]])->save();
+    PageUrl::factory()->site($site)->language($language)->page($page)->create(['url' => '/strict-canonical']);
+
+    $previous = Model::preventsLazyLoading();
+    Model::preventLazyLoading();
+    // Laravel normally exempts single-row hydration. Enforce the same contract
+    // for the single canonical row and the polymorphic page it resolves.
+    PageUrl::retrieved(function (PageUrl $url): void {
+        $url->preventsLazyLoading = true;
+    });
+    Page::retrieved(function (Page $page): void {
+        $page->preventsLazyLoading = true;
+    });
+
+    try {
+        expect(resolve(CanonicalPageUrlMatcher::class)->matches($page, 'http://localhost/strict-canonical'))
+            ->toBe($accessible);
+    } finally {
+        Model::preventLazyLoading($previous);
+    }
+})->with([true, false]);
+
+it('preserves canonical matching for models without a blueprint relation', function (): void {
+    $language = Language::factory()->create();
+    $site = Site::factory()->language($language)->create();
+    SiteDomain::factory()->default()->site($site)->language($language)->create();
+    $model = User::factory()->create();
+    PageUrl::withoutEvents(fn (): PageUrl => PageUrl::factory()->site($site)->language($language)->create([
+        'pageable_id' => $model->getKey(),
+        'pageable_type' => $model->getMorphClass(),
+        'url' => '/generic-canonical',
+    ]));
+
+    expect(resolve(CanonicalPageUrlMatcher::class)->matches($model, 'http://localhost/generic-canonical'))
+        ->toBeTrue();
 });

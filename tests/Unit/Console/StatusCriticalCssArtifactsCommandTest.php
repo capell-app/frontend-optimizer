@@ -475,6 +475,8 @@ it('returns success when every enrolled public url has a valid bounded artifact 
 });
 
 it('selects the most recently reactivated profile when a url returns to an earlier signature', function (): void {
+    $this->freezeTime();
+
     $url = 'https://example.test/rollback';
     $artifactA = createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Failed->value, attempts: 1, hashSuffix: 'a');
     createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Failed->value, attempts: 2, hashSuffix: 'b');
@@ -516,6 +518,8 @@ it('does not keep urls that only belong to an historical profile selection', fun
 });
 
 it('does not enroll urls that explicitly disable critical css generation', function (): void {
+    $this->freezeTime();
+
     $url = 'https://example.test/opted-out';
     createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Failed->value, attempts: 2, hashSuffix: 'old');
     $artifact = createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Pending->value, hashSuffix: 'disabled');

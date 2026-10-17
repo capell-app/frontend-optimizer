@@ -2,21 +2,26 @@
 
 declare(strict_types=1);
 
+use Capell\Core\Models\Blueprint;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
 use Capell\FrontendOptimizer\Tests\Fixtures\FrontendOptimizerSchemaHarness;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 
 it('adds critical css controls to the page type frontend tab without replacing core rendering controls', function (): void {
-    $method = new ReflectionMethod(FrontendOptimizerPageTypeConfigurator::class, 'frontendTab');
-    $tab = $method->invoke(new FrontendOptimizerPageTypeConfigurator);
+    $schema = Schema::make(new FrontendOptimizerSchemaHarness)->operation('edit')->model(new Blueprint);
+    $schema->components(array_map(static function (mixed $component): Component {
+        if (! $component instanceof Component) {
+            throw new RuntimeException('The configured form must contain schema components.');
+        }
 
-    expect($tab)->toBeInstanceOf(Tab::class);
-
-    $preparedTab = Schema::make(new FrontendOptimizerSchemaHarness)
-        ->components([$tab])
-        ->getComponents()[0];
-    $preparedTab = capell_test_instance($preparedTab, Tab::class);
+        return $component;
+    }, (new FrontendOptimizerPageTypeConfigurator)->make($schema)));
+    $preparedTab = collect($schema->getFlatComponents(withHidden: true))
+        ->first(fn (mixed $component): bool => $component instanceof Tab && $component->getKey() === 'frontend');
+    expect($preparedTab)->toBeInstanceOf(Tab::class);
+    assert($preparedTab instanceof Tab);
 
     $componentNames = frontendOptimizerComponentNames($preparedTab->getChildComponents());
 

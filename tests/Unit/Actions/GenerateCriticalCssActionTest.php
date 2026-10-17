@@ -15,6 +15,7 @@ use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Contracts\Queue\Job as JobContract;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -364,19 +365,43 @@ it('serializes critical css jobs by artifact', function (): void {
         ->and($middleware[0])->toBeInstanceOf(WithoutOverlapping::class);
 });
 
-it('bounds an abandoned generation lock to the configured browser timeout', function (): void {
-    $source = file_get_contents(dirname(__DIR__, 3) . '/src/Actions/GenerateCriticalCssAction.php');
+it('bounds an abandoned generation lock to the configured browser timeout', function (mixed $timeout, int $expiry): void {
+    config()->set('capell-frontend-optimizer.playwright.timeout', $timeout);
+    $artifact = criticalCssArtifact('bounded-lock');
+    $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(), 'hash' => 'bounded-lock',
+        'scope' => OptimizationScope::Layout->value, 'signature' => ['assets' => []], 'status' => OptimizationStatus::Pending->value,
+    ]);
+    $generator = new class($expiry) implements CriticalCssGenerator
+    {
+        public function __construct(private readonly int $expiry) {}
 
-    if (! is_string($source)) {
-        throw new RuntimeException('Unable to read the critical CSS generation action source.');
+        #[Override]
+        public function generate(FrontendCriticalCssArtifact $artifact): string
+        {
+            $lockName = 'capell-frontend-optimizer:critical-css:' . $artifact->hash;
+            Date::setTestNow(Date::now()->addSeconds($this->expiry - 1));
+            expect(Cache::lock($lockName)->get())->toBeFalse();
+            Date::setTestNow(Date::now()->addSecond());
+            $successor = Cache::lock($lockName);
+            expect($successor->get())->toBeTrue();
+            $successor->release();
+            putActionCriticalCssFixture('capell/frontend-optimizer/critical-css/bounded-lock.css');
+
+            return 'capell/frontend-optimizer/critical-css/bounded-lock.css';
+        }
+    };
+    try {
+        $path = (new GenerateCriticalCssAction($generator))->handle($artifact, $profile);
+        expect($path)->toBe('capell/frontend-optimizer/critical-css/bounded-lock.css')
+            ->and($artifact->refresh()->status)->toBe(OptimizationStatus::Generated->value);
+    } finally {
+        $this->travelBack();
     }
-
-    expect($source)
-        ->toContain("config('capell-frontend-optimizer.playwright.timeout', 120)")
-        ->toContain('is_int($configuredTimeout) ? $configuredTimeout : 120')
-        ->toContain('->block($lockSeconds')
-        ->not->toContain('->block(900');
-});
+})->with([
+    'browser timeout' => [15, 45], 'minimum lease' => [-100, 30],
+    'invalid setting' => ['15', 150], 'default timeout' => [120, 150],
+]);
 
 it('redacts provider failures before encrypted persistence and queue serialization', function (): void {
     $artifact = criticalCssArtifact('profile-redacted-failure');

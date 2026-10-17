@@ -90,23 +90,6 @@
             "notes": "Follow-up capture for a render profile's asset graph, critical CSS status, generated manifest path, and cache invalidation state.",
             "useCase": "A developer diagnoses why a public page is using a specific optimized asset profile.",
             "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-render-profile-detail.png"
-        },
-        {
-            "id": "frontend-optimizer-prune-command-output",
-            "title": "Frontend Optimizer prune command output.",
-            "package": "frontend-optimizer",
-            "surface": "frontend",
-            "targetType": "frontend-url",
-            "target": "/screenshot-fixtures/frontend-optimizer/prune-command-output",
-            "url": "/screenshot-fixtures/docs-repairs/frontend-optimizer/prune-command-output",
-            "waitFor": ".frontend-optimizer-prune-command-output",
-            "scenario": "frontend-page",
-            "colorSchemes": ["light"],
-            "user": false,
-            "required": false,
-            "notes": "Follow-up capture for console output after pruning stale render profiles.",
-            "useCase": "An operator confirms stale optimization profiles were pruned without affecting active public pages.",
-            "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-prune-command-output.png"
         }
     ],
     "notes": "Runtime and CLI tests remain the non-visual proof for emitted asset tags, critical CSS generation, render-profile storage, and pruning."

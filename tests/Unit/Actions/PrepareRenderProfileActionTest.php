@@ -15,7 +15,6 @@ use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Capell\FrontendOptimizer\Support\RenderProfileAssetRenderer;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -88,7 +87,7 @@ it('prepares a render profile when the application uses immutable dates', functi
         expect($profile->status)->toBe(OptimizationStatus::Queued->value);
         Bus::assertDispatched(GenerateCriticalCssJob::class);
     } finally {
-        Date::use(Carbon::class);
+        Date::useDefault();
     }
 });
 

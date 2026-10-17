@@ -42,31 +42,31 @@ function fencedRenderProfile(FrontendCriticalCssArtifact $artifact, string $hash
     ]);
 }
 
-final class FencingCriticalCssGeneratorSpy implements CriticalCssGenerator
+/** @return CriticalCssGenerator&object{calls: int} */
+function fencingGeneratorSpy(): CriticalCssGenerator
 {
-    public int $calls = 0;
-
-    public function generate(FrontendCriticalCssArtifact $artifact): string
+    return new class implements CriticalCssGenerator
     {
-        $this->calls++;
-        $path = 'capell/frontend-optimizer/critical-css/' . $artifact->hash . '.css';
-        Storage::disk('local')->put($path, 'body{color:#111}' . str_repeat('/* validated capture */', 16));
-        Storage::disk('local')->put($path . '.json', json_encode([
-            'expected_stylesheet_paths' => ['/build/frontend.css'],
-            'activated_stylesheet_paths' => ['/build/frontend.css'],
-            'readable_stylesheet_paths' => ['/build/frontend.css'],
-            'stylesheet_rule_count' => 100,
-            'output_bytes' => Storage::disk('local')->size($path),
-            'output_sha256' => hash('sha256', (string) Storage::disk('local')->get($path)),
-        ], JSON_THROW_ON_ERROR));
+        public int $calls = 0;
 
-        return $path;
-    }
-}
+        #[Override]
+        public function generate(FrontendCriticalCssArtifact $artifact): string
+        {
+            $this->calls++;
+            $path = 'capell/frontend-optimizer/critical-css/' . $artifact->hash . '.css';
+            Storage::disk('local')->put($path, 'body{color:#111}' . str_repeat('/* validated capture */', 16));
+            Storage::disk('local')->put($path . '.json', json_encode([
+                'expected_stylesheet_paths' => ['/build/frontend.css'],
+                'activated_stylesheet_paths' => ['/build/frontend.css'],
+                'readable_stylesheet_paths' => ['/build/frontend.css'],
+                'stylesheet_rule_count' => 100,
+                'output_bytes' => Storage::disk('local')->size($path),
+                'output_sha256' => hash('sha256', (string) Storage::disk('local')->get($path)),
+            ], JSON_THROW_ON_ERROR));
 
-function fencingGeneratorSpy(): FencingCriticalCssGeneratorSpy
-{
-    return new FencingCriticalCssGeneratorSpy;
+            return $path;
+        }
+    };
 }
 
 it('reclassifies a queued job from a superseded release before capture', function (): void {

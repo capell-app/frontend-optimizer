@@ -231,7 +231,7 @@ Screenshot contract: `docs/screenshots.json`.
 ## Quick Start
 
 1. Install the package: `composer require capell-app/frontend-optimizer`.
-2. Open the package admin surface at `/admin/pages/{first-record}/edit` and confirm Frontend Optimizer is available.
+2. Open a host admin workflow that uses the package extension and verify Frontend Optimizer is available.
 
 ## Next Steps
 

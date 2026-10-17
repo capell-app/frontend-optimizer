@@ -1,6 +1,4 @@
 import { writeFile } from 'node:fs/promises'
-import { setTimeout } from 'node:timers/promises'
-
 const observations = { active: 0, maximum: 0, urls: [] }
 
 export const chromium = {
@@ -47,7 +45,7 @@ export const chromium = {
                     async goto(url) {
                         currentUrl = url
                         observations.urls.push(url)
-                        await setTimeout(20)
+                        await new Promise((resolve) => setImmediate(resolve))
 
                         return { ok: () => true, status: () => 200 }
                     },

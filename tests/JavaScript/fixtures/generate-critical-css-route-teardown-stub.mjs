@@ -16,7 +16,7 @@
 // slow origin only answers once the capture has finished, as observed in
 // production. CAPELL_ROUTE_TEARDOWN_STATUS sets the document's status.
 import { writeFile } from 'node:fs/promises'
-import { setTimeout as delay } from 'node:timers/promises'
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
 
 const documentStatus = Number(process.env.CAPELL_ROUTE_TEARDOWN_STATUS ?? 200)
 const observations = { routes: [] }
@@ -57,7 +57,7 @@ const createPage = () => {
             }
 
             record.settles.push(action)
-            await delay(1)
+            await yieldToEventLoop()
 
             if (closed) {
                 throw new Error(
@@ -135,12 +135,13 @@ const createPage = () => {
             done: new Promise((resolve) => {
                 complete = resolve
             }),
+            handlerDone: handler(entry.route),
             threw: false,
         }
         activeInvocations.add(invocation)
 
         try {
-            await Promise.all([entry.handled, handler(entry.route)])
+            await Promise.all([entry.handled, invocation.handlerDone])
         } catch (error) {
             invocation.threw = true
 
@@ -176,7 +177,11 @@ const createPage = () => {
             closeCalled = true
             startTeardown()
             rejectFetches(new Error('route.fetch: Request context disposed.'))
-            await delay(5)
+            await Promise.all(
+                [...activeInvocations].map(
+                    (invocation) => invocation.handlerDone,
+                ),
+            )
             closed = true
         },
         async emulateMedia() {},
@@ -204,24 +209,35 @@ const createPage = () => {
             dispatch(document)
             await document.handled
 
-            for (const [index, milliseconds] of [5, 25].entries()) {
-                dispatch(
-                    createRoute(
-                        `https://public.example.test/build/assets/chunk-${index}.js`,
-                        {
-                            isNavigation: false,
-                            respond: async () => {
-                                await teardown
-                                await delay(milliseconds)
+            let firstChunk
 
-                                return 200
-                            },
+            for (const index of [0, 1]) {
+                const chunk = createRoute(
+                    `https://public.example.test/build/assets/chunk-${index}.js`,
+                    {
+                        isNavigation: false,
+                        respond: async () => {
+                            await teardown
+
+                            if (index === 1) {
+                                await firstChunk.handled
+                            }
+
+                            await yieldToEventLoop()
+
+                            return 200
                         },
-                    ),
+                    },
                 )
+
+                if (index === 0) {
+                    firstChunk = chunk
+                }
+
+                dispatch(chunk)
             }
 
-            await delay(1)
+            await yieldToEventLoop()
 
             return {
                 headers: () => ({}),
