@@ -24,7 +24,7 @@ class ViteCssBundle
             $publicPath = public_path(ltrim($path, '/'));
 
             if (is_file($publicPath)) {
-                $digest = hash_file('sha256', $publicPath);
+                $digest = MemoisedFileHash::hash('sha256', $publicPath);
 
                 if (is_string($digest)) {
                     return $digest;

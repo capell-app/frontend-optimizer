@@ -56,8 +56,8 @@ final class CriticalCssGeneratorRuntime
             return null;
         }
 
-        $scriptFingerprint = hash_file('sha256', $scriptPath);
-        $browsersManifestFingerprint = hash_file('sha256', $browsersManifestPath);
+        $scriptFingerprint = MemoisedFileHash::hash('sha256', $scriptPath);
+        $browsersManifestFingerprint = MemoisedFileHash::hash('sha256', $browsersManifestPath);
 
         if (! is_string($scriptFingerprint) || ! is_string($browsersManifestFingerprint)) {
             return null;
@@ -96,7 +96,7 @@ final class CriticalCssGeneratorRuntime
      */
     private function probeRuntime(string $nodeBinary, string $browsersManifestFingerprint, ?array $environment): ?array
     {
-        $executableFingerprint = hash_file('xxh128', $nodeBinary);
+        $executableFingerprint = MemoisedFileHash::hash('xxh128', $nodeBinary);
 
         if (! is_string($executableFingerprint)) {
             return null;
