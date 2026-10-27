@@ -360,6 +360,63 @@ it('uses an explicit private address when the registered hostname has no public 
         ->toEndWith($artifact->hash . '.css');
 });
 
+it('forwards the public authority with its non-default port to the private origin', function (): void {
+    $scriptPath = storage_path('app/frontend-optimizer-test/private-port-target.mjs');
+    File::ensureDirectoryExists(dirname($scriptPath));
+    File::put($scriptPath, <<<'JS_WRAP'
+    import fs from 'node:fs/promises';
+    import { createHash } from 'node:crypto';
+
+    const [payloadPath, outputPath] = process.argv.slice(2);
+    const payload = JSON.parse(await fs.readFile(payloadPath, 'utf8'));
+    const css = '.hero { display: grid; }\n'.repeat(20);
+    await fs.mkdir(new URL('.', `file://${outputPath}`).pathname, { recursive: true });
+    await fs.writeFile(outputPath, css);
+    await fs.writeFile(`${outputPath}.json`, JSON.stringify({
+        expected_stylesheet_paths: payload.eligible_stylesheet_paths,
+        activated_stylesheet_paths: payload.eligible_stylesheet_paths,
+        readable_stylesheet_paths: payload.eligible_stylesheet_paths,
+        stylesheet_rule_count: 20,
+        truncated: false,
+        ranked_rule_count: 20,
+        output_rule_count: 20,
+        omitted_rule_count: 0,
+        output_bytes: Buffer.byteLength(css, 'utf8'),
+        output_sha256: createHash('sha256').update(css).digest('hex'),
+    }));
+    await fs.writeFile(`${outputPath}.payload.json`, JSON.stringify(payload));
+    JS_WRAP);
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+    config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+    config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
+    config()->set('capell-frontend-optimizer.playwright.private_target_address', '127.0.0.1');
+    putenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN=http://127.0.0.1:80');
+    SiteDomain::factory()->create(['domain' => 'worktree.example.invalid', 'scheme' => 'http', 'port' => 37660]);
+
+    try {
+        $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
+            scope: OptimizationScope::Layout,
+            context: ['layout' => 'private-port-target'],
+            assetSets: [playwrightCriticalCssAssetSet()],
+            urls: ['http://worktree.example.invalid:37660/'],
+        ));
+        $criticalCssPath = resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact);
+    } finally {
+        putenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN');
+    }
+
+    $payload = json_decode((string) Storage::disk('local')->get($criticalCssPath . '.payload.json'), true, flags: JSON_THROW_ON_ERROR);
+    $target = is_array($payload) && is_array($payload['targets'] ?? null) ? ($payload['targets'][0] ?? null) : null;
+    throw_unless(is_array($target), RuntimeException::class, 'Expected a critical CSS payload target.');
+
+    expect($target['host'] ?? null)->toBe('worktree.example.invalid')
+        ->and($target['headers'] ?? null)->toMatchArray([
+            'Host' => 'worktree.example.invalid:37660',
+            'X-Forwarded-Host' => 'worktree.example.invalid:37660',
+            'X-Forwarded-Proto' => 'http',
+        ]);
+});
+
 function frontendOptimizerSupportNodeBinary(): string
 {
     $candidates = array_filter([

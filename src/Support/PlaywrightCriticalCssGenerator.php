@@ -245,9 +245,13 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             $query = is_array($targetParts) && is_string($targetParts['query'] ?? null) ? '?' . $targetParts['query'] : '';
             $target['request_url'] = rtrim($privateRequestOrigin, '/') . '/' . ltrim($path, '/') . $query
                 . ($query === '' ? '?' : '&') . 'without_html_cache=1';
+            // The public authority keeps a non-default port: an origin served on its
+            // own port (a local worktree) would otherwise redirect to itself.
+            $port = is_array($targetParts) && is_int($targetParts['port'] ?? null) ? $targetParts['port'] : null;
+            $authority = $port === null || $port === ($scheme === 'https' ? 443 : 80) ? $host : $host . ':' . $port;
             $target['headers'] = array_merge($configuredHeaders, [
-                'Host' => $host,
-                'X-Forwarded-Host' => $host,
+                'Host' => $authority,
+                'X-Forwarded-Host' => $authority,
                 'X-Forwarded-Proto' => $scheme,
             ]);
         }

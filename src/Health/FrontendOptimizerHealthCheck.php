@@ -77,6 +77,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
             remediation: $isBound
                 ? null
                 : (string) __('capell-frontend-optimizer::health.renderer_binding.remediation'),
+            id: 'legacy.frontend.optimizer.asset.renderer.binding',
         );
     }
 
@@ -97,6 +98,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
             remediation: $isWritable
                 ? null
                 : (string) __('capell-frontend-optimizer::health.manifest_storage.remediation'),
+            id: 'legacy.frontend.optimizer.manifest.storage',
         );
     }
 
@@ -113,6 +115,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
             remediation: $isWritable
                 ? null
                 : (string) __('capell-frontend-optimizer::health.critical_css_storage.remediation'),
+            id: 'legacy.frontend.optimizer.critical.css.storage',
         );
     }
 
@@ -129,6 +132,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
             remediation: $isReady
                 ? null
                 : (string) __('capell-frontend-optimizer::health.generator.remediation'),
+            id: 'legacy.frontend.optimizer.critical.css.generator',
         );
     }
 
@@ -149,6 +153,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
             remediation: $isSafe
                 ? null
                 : (string) __('capell-frontend-optimizer::health.queue_driver.remediation'),
+            id: 'legacy.frontend.optimizer.generation.queue.driver',
         );
     }
 
@@ -380,6 +385,9 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
             passed: false,
             message: (string) __('capell-frontend-optimizer::health.storage_unverified'),
             remediation: (string) __('capell-frontend-optimizer::health.storage_probe'),
+            id: $kind === 'manifest_storage'
+                ? 'legacy.frontend.optimizer.manifest.storage'
+                : 'legacy.frontend.optimizer.critical.css.storage',
             severity: DoctorCheckSeverity::Warning,
             evidence: ['state' => 'unverified'],
         );

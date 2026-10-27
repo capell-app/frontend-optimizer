@@ -18,7 +18,19 @@ const loaderPath = path.join(
     'fixtures/generate-critical-css-route-teardown-loader.mjs',
 )
 
-const runGenerator = async (documentStatus) => {
+const defaultTarget = {
+    address: '127.0.0.1',
+    headers: {
+        Host: 'public.example.test',
+        'X-Forwarded-Host': 'public.example.test',
+        'X-Forwarded-Proto': 'https',
+    },
+    host: 'public.example.test',
+    request_url: 'http://127.0.0.1:18992/landing?without_html_cache=1',
+    url: 'https://public.example.test/landing',
+}
+
+const runGenerator = async (documentStatus, target = defaultTarget) => {
     const temporaryDirectory = await mkdtemp(
         path.join(os.tmpdir(), 'capell-critical-css-teardown-'),
     )
@@ -30,20 +42,7 @@ const runGenerator = async (documentStatus) => {
         payloadPath,
         JSON.stringify({
             eligible_stylesheet_paths: ['/build/hero.css'],
-            targets: [
-                {
-                    address: '127.0.0.1',
-                    headers: {
-                        Host: 'public.example.test',
-                        'X-Forwarded-Host': 'public.example.test',
-                        'X-Forwarded-Proto': 'https',
-                    },
-                    host: 'public.example.test',
-                    request_url:
-                        'http://127.0.0.1:18992/landing?without_html_cache=1',
-                    url: 'https://public.example.test/landing',
-                },
-            ],
+            targets: [target],
         }),
     )
 
@@ -55,6 +54,7 @@ const runGenerator = async (documentStatus) => {
                 ...process.env,
                 CAPELL_CAPTURE_OBSERVATION_PATH: observationPath,
                 CAPELL_ROUTE_TEARDOWN_STATUS: String(documentStatus),
+                CAPELL_ROUTE_TEARDOWN_PUBLIC_ORIGIN: new URL(target.url).origin,
             },
         },
     ).then(
@@ -116,6 +116,41 @@ test('keeps an unreachable target terminal while subresources are still in fligh
         assert.match(run.stderr, /Critical CSS target returned 404 response/)
 
         assertNoRouteSettledTwiceOrByPlaywright(await run.readObservations())
+    } finally {
+        await run.cleanUp()
+    }
+})
+
+test('keeps a non-default public port in the Host header and rewrites subresources onto a default-port private origin', async () => {
+    const run = await runGenerator(200, {
+        address: '127.0.0.1',
+        headers: {
+            Host: 'public.example.test:37660',
+            'X-Forwarded-Host': 'public.example.test:37660',
+            'X-Forwarded-Proto': 'http',
+        },
+        host: 'public.example.test',
+        request_url: 'http://127.0.0.1:80/landing?without_html_cache=1',
+        url: 'http://public.example.test:37660/landing',
+    })
+
+    try {
+        assert.equal(run.code, 0, run.stderr)
+
+        const [document, ...subresources] = (await run.readObservations())
+            .routes
+        const chunkFetches = subresources.flatMap((route) => route.fetches)
+
+        assert.deepEqual(
+            document.fetches.map((fetch) => fetch.host),
+            ['public.example.test:37660'],
+        )
+        assert.ok(chunkFetches.length > 0)
+
+        for (const fetch of chunkFetches) {
+            assert.equal(new URL(fetch.url).origin, 'http://127.0.0.1')
+            assert.equal(fetch.host, 'public.example.test:37660')
+        }
     } finally {
         await run.cleanUp()
     }

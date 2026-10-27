@@ -54,3 +54,5 @@ For how to use Frontend Optimizer, see the [admin guide](admin-guide.md).
 For developers: see the [README](../README.md).
 
 <!-- prettier-ignore-end -->
+
+The Critical CSS tab shows the effective profile scope and the named page, layout, site or global source supplying it. It uses the renderer's page → layout → site → global precedence, including the runtime global settings value and default-layout fallback. Changing or clearing the scope control previews the unsaved result; it does not generate CSS or publish the record. Authoring summaries remain confined to the editor.

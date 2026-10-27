@@ -19,15 +19,20 @@ use Capell\Frontend\Enums\FrontendResourcePlacement;
 use Capell\Frontend\Enums\FrontendResourceSourceKind;
 use Capell\Frontend\Enums\RenderingStrategyEnum;
 use Capell\Frontend\Support\Assets\DefaultFrontendResourcePlanRenderer;
+use Capell\FrontendOptimizer\Actions\DescribeCriticalCssScopeAction;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
+use Capell\FrontendOptimizer\Support\CriticalCssSettings;
+use Capell\Tests\Support\Concerns\CreatesAdminUser;
 use Illuminate\Http\Request;
 use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
+
+uses(CreatesAdminUser::class);
 
 it('builds an optimizer profile directly from the typed resource plan', function (): void {
     Storage::fake('local');
@@ -185,6 +190,7 @@ it('optimizes every page rendered in one process, not just the first', function 
     if (! $first->site instanceof Site || ! $first->layout instanceof Layout || ! $first->language instanceof Language) {
         throw new RuntimeException('Expected the first context to contain a site, layout and language.');
     }
+
     $secondPage = Page::factory()->site($first->site)->layout($first->layout)->create();
     $secondUrl = PageUrl::factory()->site($first->site)->language($first->language)->page($secondPage)->create([
         'status' => true,
@@ -295,3 +301,32 @@ function optimizerResourcePlan(): FrontendResourcePlanData
 
     return new FrontendResourcePlanData([$style], [$script], [], [], [], [], [], hash('sha256', 'optimizer-test'));
 }
+
+it('renders with the scope displayed by the authoring summary', function (?string $pageScope, ?string $layoutScope, ?string $siteScope): void {
+    Storage::fake('local');
+    Bus::fake();
+    $context = optimizerResourceContext();
+    $page = $context->page;
+    $layout = $context->layout;
+    $site = $context->site;
+    throw_unless($page instanceof Page && $layout instanceof Layout && $site instanceof Site, RuntimeException::class, 'Expected a complete public page context.');
+    $page->update(['meta' => ['frontend_optimizer' => ['profile_scope' => $pageScope]]]);
+    $layout->update(['meta' => ['frontend_optimizer' => ['profile_scope' => $layoutScope]]]);
+    $site->update(['meta' => ['frontend_optimizer' => ['profile_scope' => $siteScope]]]);
+    // The authoring action uses the same site access boundary as the editor.
+    $this->actingAsAdmin();
+    $summary = DescribeCriticalCssScopeAction::run('page', $page, $pageScope, $site->id, $layout->id);
+    resolve(CapellFrontendResourcePlanRenderer::class)->render(optimizerResourcePlan(), $context);
+    $profile = FrontendRenderProfile::query()->sole();
+    $scope = $pageScope ?? $layoutScope ?? $siteScope ?? resolve(CriticalCssSettings::class)->scope()->value;
+    expect($profile->scope)->toBe($scope);
+    $scopeKey = match ($scope) {
+        'site' => 'scope_site', 'layout' => 'scope_layout', 'render_profile' => 'scope_render_profile', default => 'scope_page',
+    };
+    expect($summary)->toContain(__('capell-frontend-optimizer::settings.' . $scopeKey));
+})->with([
+    ['page_url', 'layout', 'site'],
+    [null, 'layout', 'site'],
+    [null, null, 'site'],
+    [null, null, null],
+]);

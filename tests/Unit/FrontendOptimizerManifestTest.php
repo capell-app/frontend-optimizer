@@ -12,6 +12,7 @@ use Capell\FrontendOptimizer\Console\Commands\PauseCriticalCssGenerationCommand;
 use Capell\FrontendOptimizer\Console\Commands\PruneRenderProfilesCommand;
 use Capell\FrontendOptimizer\Console\Commands\ResumeCriticalCssGenerationCommand;
 use Capell\FrontendOptimizer\Console\Commands\StatusCriticalCssArtifactsCommand;
+use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerPageSchemaExtender;
@@ -32,11 +33,16 @@ use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 
 it('describes page URL coverage as the marketplace default', function (): void {
-    $description = frontendOptimizerPackageManifest()['description'] ?? null;
+    $manifest = frontendOptimizerPackageManifest();
+    assertCapellPackageDescription('frontend-optimizer', $manifest);
+    $config = require dirname(__DIR__, 2) . '/config/capell-frontend-optimizer.php';
+
+    expect($config['scope'])->toBe(OptimizationScope::PageUrl->value);
+
+    $description = $manifest['description'] ?? null;
 
     expect($description)
         ->toBeString()
-        ->toContain('Page-URL coverage is the safe default')
         ->not->toContain('Site-wide coverage is the safe default');
 });
 

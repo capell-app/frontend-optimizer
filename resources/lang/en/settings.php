@@ -3,6 +3,13 @@
 declare(strict_types=1);
 
 return [
+    'scope_effective_summary' => ':scope — from :source',
+    'scope_named_source' => ':level: :name',
+    'scope_level_page' => 'Page',
+    'scope_level_layout' => 'Layout',
+    'scope_level_site' => 'Site',
+    'scope_render_profile' => 'Render profile',
+    'scope_pending' => 'Unsaved scope change',
     'automatic_generation' => 'Automatic generation',
     'automatic_generation_helper' => 'Queue critical CSS generation when a render profile is missing generated CSS.',
     'critical_css' => 'Critical CSS',

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Filament\Support;
 
+use Capell\FrontendOptimizer\Actions\DescribeCriticalCssScopeAction;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Database\Eloquent\Model;
 
 final class CriticalCssScopeFields
@@ -19,7 +21,7 @@ final class CriticalCssScopeFields
     public static function make(string $level, bool $includePageOptions = false): array
     {
         $fields = [
-            Select::make('profile_scope')
+            Select::make('profile_scope')->live()
                 ->label(__('capell-frontend-optimizer::settings.profile_scope'))
                 ->options([
                     OptimizationScope::Site->value => __('capell-frontend-optimizer::settings.scope_site'),
@@ -31,20 +33,21 @@ final class CriticalCssScopeFields
                 ->native(false),
             Placeholder::make('effective_scope_source')
                 ->label(__('capell-frontend-optimizer::settings.effective_scope_source'))
-                ->content(static function (?Model $record) use ($level): string {
-                    $scope = data_get($record?->getAttribute('meta'), 'frontend_optimizer.profile_scope');
+                ->content(static function (Get $get, ?Model $record) use ($level): string {
+                    $root = $get('../../');
+                    $root = is_array($root) ? $root : [];
 
-                    if (is_string($scope) && OptimizationScope::tryFrom($scope) instanceof OptimizationScope) {
-                        return __('capell-frontend-optimizer::settings.scope_source_override', ['level' => $level]);
-                    }
+                    $override = $get('profile_scope');
+                    $siteId = array_key_exists('site_id', $root) ? $root['site_id'] : $record?->getAttribute('site_id');
+                    $layoutId = array_key_exists('layout_id', $root) ? $root['layout_id'] : $record?->getAttribute('layout_id');
 
-                    return __('capell-frontend-optimizer::settings.scope_source_inherited', [
-                        'source' => match ($level) {
-                            'page' => __('capell-frontend-optimizer::settings.scope_source_layout_site_global'),
-                            'layout' => __('capell-frontend-optimizer::settings.scope_source_site_global'),
-                            default => __('capell-frontend-optimizer::settings.scope_source_global'),
-                        },
-                    ]);
+                    return DescribeCriticalCssScopeAction::run(
+                        $level,
+                        $record,
+                        is_string($override) ? $override : null,
+                        is_int($siteId) || is_string($siteId) ? $siteId : null,
+                        is_int($layoutId) || is_string($layoutId) ? $layoutId : null,
+                    );
                 }),
         ];
 

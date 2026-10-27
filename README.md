@@ -36,9 +36,7 @@ Screenshot contract: `docs/screenshots.json`.
 - Frontend Optimizer Critical CSS page settings (admin, required authentic evidence).
 - Frontend Optimizer profile asset output (frontend, required evidence).
 - Illustrative frontend optimizer critical CSS output preview (frontend, required evidence).
-- Frontend Optimizer settings (frontend, supplementary evidence).
-- Frontend Optimizer render profile detail (frontend, supplementary evidence).
-- Frontend Optimizer prune command output (frontend, supplementary evidence).
+- Frontend Optimizer settings (admin, supplementary evidence).
 
 ## Technical Shape
 
@@ -232,6 +230,12 @@ Screenshot contract: `docs/screenshots.json`.
 
 1. Install the package: `composer require capell-app/frontend-optimizer`.
 2. Open a host admin workflow that uses the package extension and verify Frontend Optimizer is available.
+
+## Upgrading
+
+No manual steps between minor versions.
+
+Read [CHANGELOG.md](CHANGELOG.md) before upgrading.
 
 ## Next Steps
 

@@ -20,6 +20,11 @@ import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
 
 const documentStatus = Number(process.env.CAPELL_ROUTE_TEARDOWN_STATUS ?? 200)
 const observations = { routes: [] }
+// The public origin the stubbed page loads its chunks from; a worktree serves
+// it on its own port while the private loopback origin uses the default one.
+const publicOrigin =
+    process.env.CAPELL_ROUTE_TEARDOWN_PUBLIC_ORIGIN ??
+    'https://public.example.test'
 const pages = []
 
 const createPage = () => {
@@ -42,7 +47,7 @@ const createPage = () => {
     const activeInvocations = new Set()
 
     const createRoute = (url, { isNavigation, respond }) => {
-        const record = { url, settles: [], playwrightContinues: 0 }
+        const record = { url, settles: [], playwrightContinues: 0, fetches: [] }
         let settledByClient = false
         let settledByServer = false
         let markHandled
@@ -77,7 +82,13 @@ const createPage = () => {
         const route = {
             abort: async () => settle('abort'),
             continue: async () => settle('continue'),
-            fetch: async () => {
+            fetch: async (options = {}) => {
+                record.fetches.push({
+                    url: options.url ?? null,
+                    host: options.headers?.host ?? null,
+                    forwardedHost:
+                        options.headers?.['X-Forwarded-Host'] ?? null,
+                })
                 const status = await Promise.race([respond(), fetchesRejected])
 
                 return { headers: () => ({}), status: () => status }
@@ -213,7 +224,7 @@ const createPage = () => {
 
             for (const index of [0, 1]) {
                 const chunk = createRoute(
-                    `https://public.example.test/build/assets/chunk-${index}.js`,
+                    `${publicOrigin}/build/assets/chunk-${index}.js`,
                     {
                         isNavigation: false,
                         respond: async () => {

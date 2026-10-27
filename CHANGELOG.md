@@ -4,6 +4,7 @@ All notable changes to `capell-app/frontend-optimizer` will be documented in thi
 
 ## Unreleased
 
+- Fixed critical CSS generation for an origin served on a non-default port (a local App worktree): the private request now forwards the public host with its port, and subresources rewritten onto a default-port private origin no longer keep the public port.
 - Added shared, content-addressed critical CSS artifacts with site-wide coverage and inherited site/layout/page scope overrides.
 - Added deterministic canonical and unique coverage-page controls, mobile/desktop plus light/dark extraction, and safe first-visit blocking CSS fallback.
 - Added package-owned Livewire navigation cleanup so obsolete critical styles do not survive head merges.

@@ -65,31 +65,30 @@
             "id": "frontend-optimizer-settings",
             "title": "Frontend Optimizer settings.",
             "package": "frontend-optimizer",
-            "surface": "frontend",
+            "surface": "admin",
             "targetType": "admin-surface",
             "target": "FrontendOptimizerSettings",
-            "scenario": "frontend-page",
-            "url": "/screenshot-fixtures/docs-repairs/frontend-optimizer/settings",
-            "waitFor": "[data-docs-repair-screenshot-fixture]",
+            "scenario": "admin-form",
+            "url": "/admin/extensions?manage=capell-app%2Ffrontend-optimizer&surface=frontend_optimizer",
+            "waitFor": ".fi-modal-window:has(input[id$=\"max_inline_css_bytes\"]):has(input[id$=\"playwright_timeout\"])",
             "required": false,
-            "notes": "Follow-up capture for critical CSS enablement, generation strategy, viewport, timeout, and max inline CSS settings.",
+            "notes": "Capture the native Frontend Optimizer management slide-over on Extensions. Require the real critical CSS enablement, automatic generation, profile scope, viewport tags, timeout and max inline CSS controls; do not submit settings during capture.",
             "useCase": "A developer configures how Capell extracts and inlines critical CSS for public pages.",
-            "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-settings.png"
-        },
+            "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-settings.png",
+            "user": "admin",
+            "colorSchemes": ["light", "dark"],
+            "viewport": "desktop",
+            "requiredViewport": {
+                "width": 1440,
+                "height": 900
+            }
+        }
+    ],
+    "notCaptured": [
         {
             "id": "frontend-optimizer-render-profile-detail",
-            "title": "Frontend Optimizer render profile detail.",
-            "package": "frontend-optimizer",
             "surface": "frontend",
-            "targetType": "admin-surface",
-            "target": "FrontendRenderProfile",
-            "scenario": "frontend-page",
-            "url": "/screenshot-fixtures/docs-repairs/frontend-optimizer/render-profile-detail",
-            "waitFor": "[data-docs-repair-screenshot-fixture]",
-            "required": false,
-            "notes": "Follow-up capture for a render profile's asset graph, critical CSS status, generated manifest path, and cache invalidation state.",
-            "useCase": "A developer diagnoses why a public page is using a specific optimized asset profile.",
-            "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-render-profile-detail.png"
+            "reason": "Not captured: Frontend Optimizer has no native render-profile detail page, and the project decision of 2026-10-21 is to add no new product UI. The previous frame rendered an invented profile key, asset counts and cache state from a workbench fixture route, so it was removed rather than kept as evidence. Render-profile and critical CSS artifact state is inspected through the existing commands and the Critical CSS tab on the Page edit form, which is captured in frontend-optimizer-critical-css-page-settings."
         }
     ],
     "notes": "Runtime and CLI tests remain the non-visual proof for emitted asset tags, critical CSS generation, render-profile storage, and pruning."

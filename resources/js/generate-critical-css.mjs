@@ -261,7 +261,9 @@ const capture = async ({ target }) => {
                 ...route.request().headers(),
                 ...extraHTTPHeaders,
                 ...privateRequestHeaders,
-                host: target.host,
+                // URL.host keeps a non-default port; the bare hostname would make an
+                // origin served on its own port (a local worktree) redirect to itself.
+                host: targetUrl.host,
             }
             delete headers.Host
 
@@ -296,12 +298,17 @@ const capture = async ({ target }) => {
             // so Playwright's redirect handling (which bypasses this handler) never runs.
             requestUrl.protocol = privateRequestUrl.protocol
             requestUrl.host = privateRequestUrl.host
+            // Assigning a host without a port keeps the old port, so a default-port
+            // private origin (http://127.0.0.1:80) must reset it explicitly.
+            requestUrl.port = privateRequestUrl.port
 
             const headers = {
                 ...route.request().headers(),
                 ...extraHTTPHeaders,
                 ...privateRequestHeaders,
-                host: target.host,
+                // URL.host keeps a non-default port; the bare hostname would make an
+                // origin served on its own port (a local worktree) redirect to itself.
+                host: targetUrl.host,
             }
             delete headers.Host
 
