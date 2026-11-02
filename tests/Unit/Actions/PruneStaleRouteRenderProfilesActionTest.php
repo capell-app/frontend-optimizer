@@ -31,6 +31,26 @@ it('deletes stale route profiles and their now-orphaned artifact', function (): 
         ->and(FrontendCriticalCssArtifact::query()->whereKey($staleArtifact->getKey())->exists())->toBeFalse();
 });
 
+it('hydrates only the current route profiles, never other routes', function (): void {
+    Storage::fake('local');
+    foreach (range(1, 25) as $index) {
+        staleRouteProfile('other-route-profile-' . $index, 'route-other-' . $index, now()->subMinutes($index));
+    }
+    $staleProfile = staleRouteProfile('same-route-stale', 'route-target', now()->subMinute());
+    $currentProfile = staleRouteProfile('same-route-current', 'route-target', now());
+    $hydrated = 0;
+    FrontendRenderProfile::retrieved(function () use (&$hydrated): void {
+        $hydrated++;
+    });
+
+    $deleted = PruneStaleRouteRenderProfilesAction::run($currentProfile);
+
+    expect($deleted)->toBe(1)
+        ->and($hydrated)->toBe(1)
+        ->and(FrontendRenderProfile::query()->whereKey($staleProfile->getKey())->exists())->toBeFalse()
+        ->and(FrontendRenderProfile::query()->where('id', '!=', $currentProfile->getKey())->where('id', '!=', $staleProfile->getKey())->count())->toBe(25);
+});
+
 it('deletes the stale route profile but keeps its artifact while a failed job still references it', function (): void {
     Storage::fake('local');
     $staleArtifact = staleRouteArtifact('stale-referenced', ['https://example.test/route']);

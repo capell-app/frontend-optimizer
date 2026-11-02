@@ -99,6 +99,7 @@ Screenshot contract: `docs/screenshots.json`.
 - `BuildOptimizedImageMarkupAction`
 - `ClaimCriticalCssGenerationAction`
 - `DeferCriticalCssGenerationAction`
+- `DescribeCriticalCssScopeAction`
 - `ForgetSupersededCriticalCssFailedJobsAction`
 - `GenerateCriticalCssAction`
 - `GenerateCriticalCssArtifactsAction`

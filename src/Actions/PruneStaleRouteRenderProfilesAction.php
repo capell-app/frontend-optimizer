@@ -32,14 +32,15 @@ final class PruneStaleRouteRenderProfilesAction
             return 0;
         }
 
+        // This runs on every anonymous render. Match the route in SQL and load
+        // only the columns the prune uses: after a deploy every route gets a new
+        // profile, and hydrating the whole table per request exhausted memory.
         $staleProfiles = FrontendRenderProfile::query()
+            ->select(['id', 'manifest', 'critical_css_artifact_id'])
             ->whereKeyNot($currentProfile->getKey())
             ->where('last_selected_at', '<=', $currentProfile->last_selected_at)
-            ->get()
-            ->filter(static fn (FrontendRenderProfile $profile): bool => data_get(
-                $profile->signature,
-                'context.route.selection_identity',
-            ) === $selectionIdentity);
+            ->where('signature->context->route->selection_identity', $selectionIdentity)
+            ->get();
         $artifactIds = $staleProfiles
             ->pluck('critical_css_artifact_id')
             ->filter(static fn (mixed $artifactId): bool => is_int($artifactId))
