@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Capell\Core\Support\TableName;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -10,7 +11,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('frontend_render_profiles', function (Blueprint $table): void {
+        Schema::create(TableName::resolve('frontend_render_profiles'), function (Blueprint $table): void {
             $table->id();
             $table->string('hash', 64)->unique();
             $table->string('scope');
@@ -23,9 +24,9 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        Schema::create('frontend_optimization_runs', function (Blueprint $table): void {
+        Schema::create(TableName::resolve('frontend_optimization_runs'), function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('render_profile_id')->constrained('frontend_render_profiles')->cascadeOnDelete();
+            $table->foreignId('render_profile_id')->constrained(TableName::resolve('frontend_render_profiles'))->cascadeOnDelete();
             $table->string('status')->index();
             $table->text('message')->nullable();
             $table->timestamp('started_at')->nullable();
@@ -36,7 +37,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::dropIfExists('frontend_optimization_runs');
-        Schema::dropIfExists('frontend_render_profiles');
+        Schema::dropIfExists(TableName::resolve('frontend_optimization_runs'));
+        Schema::dropIfExists(TableName::resolve('frontend_render_profiles'));
     }
 };

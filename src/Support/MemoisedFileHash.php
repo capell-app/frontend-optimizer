@@ -43,6 +43,7 @@ final class MemoisedFileHash
         }
 
         self::$computations++;
+        // capell-security-scan: local-stream reads a realpath()-resolved local asset file
         $hash = @hash_file($algorithm, $real);
 
         if (! is_string($hash)) {

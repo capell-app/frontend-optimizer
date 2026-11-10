@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 return [
-    'scope_effective_summary' => ':scope — from :source',
+    'scope_effective_summary' => ':scope (from :source)',
     'scope_named_source' => ':level: :name',
     'scope_level_page' => 'Page',
     'scope_level_layout' => 'Layout',

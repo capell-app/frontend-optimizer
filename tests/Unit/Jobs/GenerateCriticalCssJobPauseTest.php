@@ -227,3 +227,19 @@ it('still fences superseded jobs during a pause instead of requeuing them', func
         ->and(DB::table('critical_css_pause_jobs')->count())->toBe(0)
         ->and($profile->runs()->count())->toBe(0);
 });
+
+it('does not abort when the artifact is pruned between claiming it and reloading it', function (): void {
+    config()->set('queue.default', 'generation-pause-test');
+    [$artifact, $profile] = pausedCriticalCssPlan();
+    $artifact->forceFill(['status' => OptimizationStatus::Failed->value, 'generation_attempts' => 0, 'last_generation_attempt_at' => null])->save();
+
+    // The pruning happens right after the claim's UPDATE, before the reload.
+    DB::listen(static function ($query) use ($artifact): void {
+        if (str_starts_with($query->sql, 'update') && str_contains($query->sql, 'frontend_critical_css_artifacts') && str_contains($query->sql, 'generation_attempts')) {
+            DB::table('frontend_critical_css_artifacts')->where('id', $artifact->id)->delete();
+        }
+    });
+
+    expect(ClaimCriticalCssGenerationAction::run($artifact, $profile))->toBeFalse()
+        ->and(FrontendCriticalCssArtifact::query()->whereKey($artifact->id)->exists())->toBeFalse();
+});

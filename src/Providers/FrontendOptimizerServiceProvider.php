@@ -39,6 +39,7 @@ use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\EmptyRouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
+use Capell\FrontendOptimizer\Support\RetiredBuildAssetDetector;
 use Capell\FrontendOptimizer\View\Components\OptimizedAssets;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Blade;
@@ -80,6 +81,8 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
 
         $this->app->singleton(CriticalCssSettings::class);
         $this->app->singleton(CriticalCssGenerator::class, PlaywrightCriticalCssGenerator::class);
+        // One scan of the build directory per command run or queued job.
+        $this->app->scoped(RetiredBuildAssetDetector::class);
         $this->app->singletonIf(RouteRenderShapeProvider::class, EmptyRouteRenderShapeProvider::class);
 
         Blade::directive('frontendOptimizerAssets', fn (string $expression): string => sprintf('<?php echo ' . RenderProfileAssetsAction::class . '::run(%s); ?>', $expression));
@@ -117,7 +120,7 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
         $this->app->tag(FrontendOptimizerLayoutSchemaExtender::class, LayoutSchemaExtender::TAG);
         $this->app->tag(FrontendOptimizerSiteSchemaExtender::class, SiteSchemaExtender::TAG);
 
-        // Frontend Optimizer intentionally extends the canonical Page blueprint
+        // Frontend Optimiser intentionally extends the canonical Page blueprint
         // configurator with critical-CSS controls. The panel owns the point at
         // which the canonical configurator is materialised, so defer this
         // supported replacement until the panel is serving.

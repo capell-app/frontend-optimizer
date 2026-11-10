@@ -10,6 +10,7 @@ use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CriticalCssReleaseFence;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
@@ -104,7 +105,12 @@ final class RequeueCriticalCssArtifactsAction
             ]) === 1;
 
         if ($reset) {
-            $artifact->refresh();
+            // A pruned artifact has nothing left to reload; skip it rather than abort.
+            try {
+                $artifact->refresh();
+            } catch (ModelNotFoundException) {
+                return;
+            }
         }
     }
 }

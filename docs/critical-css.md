@@ -1,6 +1,6 @@
 # Critical CSS
 
-Frontend Optimizer generates above-the-fold CSS from the public page URL. It does not use a separate PHP critical-CSS package. The default generator is `PlaywrightCriticalCssGenerator`, which runs `resources/js/generate-critical-css.mjs` with the package-local `playwright` dependency and opens the page in Chromium.
+Frontend Optimiser generates above-the-fold CSS from the public page URL. It does not use a separate PHP critical-CSS package. The default generator is `PlaywrightCriticalCssGenerator`, which runs `resources/js/generate-critical-css.mjs` with the package-local `playwright` dependency and opens the page in Chromium.
 
 Install the package in a host Capell app with Composer:
 
@@ -171,7 +171,7 @@ When generated critical CSS is inlined, the renderer also prepends a tiny stabil
 
 Critical CSS generation updates the render profile after the public page has already rendered at least once. If HTML Cache stores that first response, the cached page must be invalidated so it can pick up the generated inline CSS.
 
-Frontend Optimizer registers both artifacts and render profiles as frontend cache invalidation dependencies and calls the package-neutral `CacheInvalidationRegistry` after successful generation. The package does not import `capell-app/html-cache` internals.
+Frontend Optimiser registers both artifacts and render profiles as frontend cache invalidation dependencies and calls the package-neutral `CacheInvalidationRegistry` after successful generation. The package does not import `capell-app/html-cache` internals.
 
 ## Livewire Navigation
 

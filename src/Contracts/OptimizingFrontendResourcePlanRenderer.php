@@ -6,6 +6,6 @@ namespace Capell\FrontendOptimizer\Contracts;
 
 /**
  * Marks a renderer, including a public-output decorator, that retains the
- * Frontend Optimizer resource-plan pipeline.
+ * Frontend Optimiser resource-plan pipeline.
  */
 interface OptimizingFrontendResourcePlanRenderer {}

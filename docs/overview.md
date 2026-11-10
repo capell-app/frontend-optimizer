@@ -1,10 +1,10 @@
-# Frontend Optimizer
+# Frontend Optimiser
 
 <!-- prettier-ignore-start -->
 
 ## What it does for you
 
-Frontend Optimizer can generate and inline above-the-fold CSS so public pages render their first visible content more quickly. It generates this Critical CSS automatically when a render profile does not already have it; there is no day-to-day cache-clearing action in the admin.
+Frontend Optimiser can generate and inline above-the-fold CSS so public pages render their first visible content more quickly. It generates this Critical CSS automatically when a render profile does not already have it; there is no day-to-day cache-clearing action in the admin.
 
 ## Configure global Critical CSS
 
@@ -19,7 +19,7 @@ The default page-URL scope is the safest choice for sites whose pages have diffe
 
 ## Before enabling automatic generation
 
-Apply the package's database and settings migrations, then confirm Diagnostics passes for the optimizer renderer, writable local manifest/CSS storage, Node and generator readiness, and the queue connection. Automatic generation requires a `database`, `redis`, `sqs` or `beanstalkd` queue driver and a running worker. The worker must also have the configured Node binary, the package's Playwright dependency, and a Chromium browser available; otherwise jobs fail and pages remain on their normal stylesheet output.
+Apply the package's database and settings migrations, then confirm Diagnostics passes for the Frontend Optimiser renderer, writable local manifest/CSS storage, Node and generator readiness, and the queue connection. Automatic generation requires a `database`, `redis`, `sqs` or `beanstalkd` queue driver and a running worker. The worker must also have the configured Node binary, the package's Playwright dependency, and a Chromium browser available; otherwise jobs fail and pages remain on their normal stylesheet output.
 
 Generation only opens enabled, registered site domains. Production blocks private or reserved network targets by default. If a deployment uses an internal origin, configure the documented private-target controls deliberately and keep them limited to that trusted environment.
 
@@ -50,7 +50,7 @@ Keep the scheduler running. The daily `capell:frontend-optimizer:prune-profiles`
 
 ---
 
-For how to use Frontend Optimizer, see the [admin guide](admin-guide.md).
+For how to use Frontend Optimiser, see the [admin guide](admin-guide.md).
 For developers: see the [README](../README.md).
 
 <!-- prettier-ignore-end -->

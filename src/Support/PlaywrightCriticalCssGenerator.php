@@ -109,64 +109,8 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         return $criticalCssPath;
     }
 
-    /** @return array<string, string>|null */
-    private function playwrightEnvironment(): ?array
-    {
-        $environment = [];
-        $browsersPath = config('capell-frontend-optimizer.playwright.browsers_path');
-
-        if (is_string($browsersPath) && $browsersPath !== '') {
-            $environment['PLAYWRIGHT_BROWSERS_PATH'] = $browsersPath;
-        }
-
-        $privateRequestBasicAuth = $this->privateRequestBasicAuth();
-
-        if ($privateRequestBasicAuth !== null) {
-            $environment['CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH'] = $privateRequestBasicAuth;
-        }
-
-        $privateRequestOrigin = getenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN');
-        $privateRequestBypassSecret = getenv('CAPELL_HTML_CACHE_INTERNAL_BYPASS_SECRET');
-
-        if (
-            is_string($privateRequestOrigin)
-            && $privateRequestOrigin !== ''
-            && is_string($privateRequestBypassSecret)
-            && $privateRequestBypassSecret !== ''
-        ) {
-            $environment['CAPELL_HTML_CACHE_INTERNAL_BYPASS_SECRET'] = $privateRequestBypassSecret;
-        }
-
-        return $environment !== [] ? $environment : null;
-    }
-
-    private function privateRequestBasicAuth(): ?string
-    {
-        if (config('capell-frontend-optimizer.playwright.private_request_basic_auth.enabled', false) !== true) {
-            return null;
-        }
-
-        $username = config('capell-frontend-optimizer.playwright.private_request_basic_auth.username');
-        $password = config('capell-frontend-optimizer.playwright.private_request_basic_auth.password');
-
-        throw_if(
-            ! is_string($username) || $username === '' || ! is_string($password) || $password === '',
-            InvalidArgumentException::class,
-            'Critical CSS private request Basic authentication requires a username and password.',
-        );
-
-        return 'Basic ' . base64_encode($username . ':' . $password);
-    }
-
-    private function criticalCssPath(FrontendCriticalCssArtifact $artifact): string
-    {
-        $directory = trim($this->configString('capell-frontend-optimizer.paths.critical_css', 'capell/frontend-optimizer/critical-css'), '/');
-
-        return sprintf('%s/%s.css', $directory, $artifact->hash);
-    }
-
     /** @return array{url: string, host: string, address: string, request_url?: string, headers?: array<string, string>} */
-    private function resolveSafeTarget(string $url): array
+    public function resolveSafeTarget(string $url): array
     {
         $parts = parse_url($url);
         $scheme = is_array($parts) && is_string($parts['scheme'] ?? null) ? strtolower($parts['scheme']) : null;
@@ -225,7 +169,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             $target['headers'] = $configuredHeaders;
         }
 
-        $privateRequestOrigin = getenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN');
+        $privateRequestOrigin = resolve(PrivateRequestOrigin::class)->value();
 
         if (is_string($privateRequestOrigin) && $privateRequestOrigin !== '') {
             $privateParts = parse_url($privateRequestOrigin);
@@ -257,6 +201,62 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         }
 
         return $target;
+    }
+
+    /** @return array<string, string>|null */
+    private function playwrightEnvironment(): ?array
+    {
+        $environment = [];
+        $browsersPath = config('capell-frontend-optimizer.playwright.browsers_path');
+
+        if (is_string($browsersPath) && $browsersPath !== '') {
+            $environment['PLAYWRIGHT_BROWSERS_PATH'] = $browsersPath;
+        }
+
+        $privateRequestBasicAuth = $this->privateRequestBasicAuth();
+
+        if ($privateRequestBasicAuth !== null) {
+            $environment['CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_BASIC_AUTH'] = $privateRequestBasicAuth;
+        }
+
+        $privateRequestOrigin = resolve(PrivateRequestOrigin::class)->value();
+        $privateRequestBypassSecret = getenv('CAPELL_HTML_CACHE_INTERNAL_BYPASS_SECRET');
+
+        if (
+            is_string($privateRequestOrigin)
+            && $privateRequestOrigin !== ''
+            && is_string($privateRequestBypassSecret)
+            && $privateRequestBypassSecret !== ''
+        ) {
+            $environment['CAPELL_HTML_CACHE_INTERNAL_BYPASS_SECRET'] = $privateRequestBypassSecret;
+        }
+
+        return $environment !== [] ? $environment : null;
+    }
+
+    private function privateRequestBasicAuth(): ?string
+    {
+        if (config('capell-frontend-optimizer.playwright.private_request_basic_auth.enabled', false) !== true) {
+            return null;
+        }
+
+        $username = config('capell-frontend-optimizer.playwright.private_request_basic_auth.username');
+        $password = config('capell-frontend-optimizer.playwright.private_request_basic_auth.password');
+
+        throw_if(
+            ! is_string($username) || $username === '' || ! is_string($password) || $password === '',
+            InvalidArgumentException::class,
+            'Critical CSS private request Basic authentication requires a username and password.',
+        );
+
+        return 'Basic ' . base64_encode($username . ':' . $password);
+    }
+
+    private function criticalCssPath(FrontendCriticalCssArtifact $artifact): string
+    {
+        $directory = trim($this->configString('capell-frontend-optimizer.paths.critical_css', 'capell/frontend-optimizer/critical-css'), '/');
+
+        return sprintf('%s/%s.css', $directory, $artifact->hash);
     }
 
     /** @return array<string, string> */

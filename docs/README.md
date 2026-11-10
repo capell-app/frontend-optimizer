@@ -1,6 +1,6 @@
-# Frontend Optimizer Docs
+# Frontend Optimiser Docs
 
-Frontend Optimizer provides profile-based CSS and JavaScript delivery for public Capell pages.
+Frontend Optimiser provides profile-based CSS and JavaScript delivery for public Capell pages.
 
 Start at the [package README](../README.md) when deciding whether to install this package. Use the docs below for setup, extension, debugging, and verification details.
 

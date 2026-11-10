@@ -2,19 +2,34 @@
 
 declare(strict_types=1);
 
+use Capell\Core\Contracts\RedirectResolver;
+use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
+use Capell\Core\Data\RedirectDecisionData;
+use Capell\Core\Models\Language;
+use Capell\Core\Models\Page;
+use Capell\Core\Models\PageUrl;
+use Capell\Core\Models\Site;
+use Capell\Core\Models\SiteDomain;
+use Capell\Core\Models\Translation;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssUrlStatusesAction;
+use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
+use Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerRecoveryScheduleContribution;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\AwaitingFirstRenderRequestLog;
 use Capell\FrontendOptimizer\Support\CriticalCssGeneratorRuntime;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
+use Capell\FrontendOptimizer\Support\RetiredBuildAssetDetector;
+use Capell\FrontendOptimizer\Tests\Fixtures\AwaitingRouteShapes;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Process\Process;
 
@@ -428,6 +443,485 @@ it('does not revive an exhausted artifact for the same or unavailable runtime', 
     'same runtime' => [true],
     'unavailable runtime' => [false],
 ]);
+
+it('reports the profile for the live bundle and ignores a later-selected profile for a retired bundle', function (): void {
+    Bus::fake();
+    $buildDirectory = public_path('build/assets');
+    File::ensureDirectoryExists($buildDirectory);
+    File::put($buildDirectory . '/frontend-live.css', '.live{}');
+
+    try {
+        $url = 'https://example.test/about';
+        $path = 'capell/frontend-optimizer/critical-css/about.css';
+        putFrontendOptimizerStatusCss($path, str_repeat('.about{display:block}', 16));
+        $live = createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Generated->value, $path, attempts: 0, hashSuffix: 'live');
+        $orphan = createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Failed->value, attempts: 8, hashSuffix: 'orphan');
+        $withBundle = static fn (FrontendCriticalCssArtifact $artifact, string $bundle): array => [
+            ...$artifact->signature,
+            'assets' => [[
+                'critical_eligible' => true,
+                'kind' => 'css',
+                'loading_strategy' => 'deferred',
+                'path' => 'https://example.test/build/assets/' . $bundle,
+                'slot' => 'above_fold',
+            ]],
+        ];
+
+        foreach ([[$live, 'frontend-live.css', now()->subHour()], [$orphan, 'frontend-retired.css', now()]] as [$artifact, $bundle, $selectedAt]) {
+            $artifact->forceFill(['signature' => $withBundle($artifact, $bundle)])->save();
+            $artifact->renderProfiles()->update([
+                'signature' => $artifact->signature,
+                'last_selected_at' => $selectedAt,
+            ]);
+        }
+
+        $statuses = ResolveCriticalCssUrlStatusesAction::run();
+
+        expect($statuses)->toHaveCount(1)
+            ->and($statuses->sole()->artifactId)->toBe($live->id)
+            ->and($statuses->sole()->retryExhausted)->toBeFalse();
+
+        $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--probe-storage' => true, '--json' => true])
+            ->run();
+        Bus::assertNotDispatched(
+            GenerateCriticalCssJob::class,
+            static fn (GenerateCriticalCssJob $job): bool => $job->criticalCssArtifactId === $orphan->id,
+        );
+        expect($orphan->fresh()?->generation_attempts)->toBe(8);
+    } finally {
+        File::delete($buildDirectory . '/frontend-live.css');
+    }
+});
+
+function retireFrontendOptimizerStatusArtifact(FrontendCriticalCssArtifact $artifact, string $bundle): void
+{
+    $signature = [
+        ...$artifact->signature,
+        'assets' => [[
+            'critical_eligible' => true,
+            'kind' => 'css',
+            'loading_strategy' => 'deferred',
+            'path' => 'https://example.test/build/assets/' . $bundle,
+            'slot' => 'above_fold',
+        ]],
+    ];
+    $artifact->forceFill(['signature' => $signature])->save();
+    $artifact->renderProfiles()->update(['signature' => $signature]);
+}
+
+it('treats an awaiting first render url as a warning inside the grace window and a failure after it', function (): void {
+    $this->freezeTime();
+    File::ensureDirectoryExists(public_path('build/assets'));
+    File::put(public_path('build/assets/frontend-present-grace.css'), '.live{}');
+
+    try {
+        $url = 'https://example.test/awaiting';
+        awaitingRouteShapes()->declare($url);
+        $artifact = createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Failed->value, attempts: 8, hashSuffix: 'retired');
+        retireFrontendOptimizerStatusArtifact($artifact, 'frontend-retired-only.css');
+        config()->set('capell-frontend-optimizer.awaiting_first_render.grace_minutes', 60);
+
+        expect(ResolveCriticalCssUrlStatusesAction::run())->toBeEmpty()
+            ->and(ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender())->toBe([$url]);
+
+        $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+            ->expectsOutputToContain('"state": "awaiting_first_render"')
+            ->expectsOutputToContain('"status": "passed"')
+            ->assertSuccessful();
+
+        $this->travel(61)->minutes();
+
+        $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+            ->expectsOutputToContain('"state": "awaiting_first_render_overdue"')
+            ->expectsOutputToContain('"status": "failed"')
+            ->assertFailed();
+        expect($artifact->fresh()?->generation_attempts)->toBe(8);
+    } finally {
+        File::delete(public_path('build/assets/frontend-present-grace.css'));
+    }
+});
+
+function awaitingRouteShapes(): AwaitingRouteShapes
+{
+    if (! app()->bound(AwaitingRouteShapes::class)) {
+        app()->instance(AwaitingRouteShapes::class, new AwaitingRouteShapes);
+    }
+
+    $shapes = app(AwaitingRouteShapes::class);
+    app()->instance(RouteRenderShapeProvider::class, $shapes);
+
+    return $shapes;
+}
+
+/** Seeds a retired-build profile for a URL the application still publishes (declared as a public route) unless $public is false. */
+function seedAwaitingFirstRenderUrl(string $url, bool $public = true): FrontendCriticalCssArtifact
+{
+    if ($public) {
+        awaitingRouteShapes()->declare($url);
+    }
+
+    File::ensureDirectoryExists(public_path('build/assets'));
+    File::put(public_path('build/assets/frontend-present-awaiting.css'), '.live{}');
+    $artifact = createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Failed->value, attempts: 8, hashSuffix: 'retired-' . $url);
+    retireFrontendOptimizerStatusArtifact($artifact, 'frontend-retired-only.css');
+
+    return $artifact;
+}
+
+function awaitingFrontendHealthCheck(string $url): DoctorCheckResultData
+{
+    $check = (new FrontendOptimizerHealthCheck)->criticalCssUrlChecks()
+        ->firstWhere('id', 'frontend-optimizer.artifact-state.' . hash('sha256', $url));
+    if (! $check instanceof DoctorCheckResultData) {
+        throw new RuntimeException('Expected an awaiting URL health check.');
+    }
+
+    return $check;
+}
+
+function configureAwaitingFirstRenderRepair(bool $secret = true, bool $origin = true): void
+{
+    config()->set('capell-html-cache.internal_bypass.header', 'X-Test-Bypass');
+    config()->set('capell-html-cache.internal_bypass.secret', $secret ? 'bypass-secret' : null);
+    config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
+    config()->set('capell-frontend-optimizer.playwright.private_target_address', '127.0.0.1');
+
+    if ($origin) {
+        putenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN=http://127.0.0.1:18992');
+    } else {
+        putenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN');
+    }
+}
+
+afterEach(function (): void {
+    putenv('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN');
+    File::delete(public_path('build/assets/frontend-present-awaiting.css'));
+});
+
+it('repair never requests an awaiting url on an unregistered host or sends it the bypass header', function (): void {
+    Bus::fake();
+    Http::fake();
+    configureAwaitingFirstRenderRepair();
+    seedAwaitingFirstRenderUrl('https://attacker.test/about');
+
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--probe-storage' => true, '--json' => true])->run();
+
+    Http::assertNothingSent();
+});
+
+it('repair never requests an awaiting url on a private address when private targets are not allowed', function (): void {
+    Bus::fake();
+    Http::fake();
+    configureAwaitingFirstRenderRepair();
+    config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', false);
+    SiteDomain::factory()->create(['domain' => '10.0.0.5', 'scheme' => 'http']);
+    seedAwaitingFirstRenderUrl('http://10.0.0.5/about');
+
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--probe-storage' => true, '--json' => true])->run();
+
+    Http::assertNothingSent();
+});
+
+it('repair requests nothing without a bypass secret or a private origin and flags the wait once the grace window passes', function (bool $secret, bool $origin): void {
+    $this->freezeTime();
+    Bus::fake();
+    Http::fake();
+    configureAwaitingFirstRenderRepair($secret, $origin);
+    SiteDomain::factory()->create(['domain' => 'example.test', 'scheme' => 'https']);
+    seedAwaitingFirstRenderUrl('https://example.test/awaiting-unconfigured');
+
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "awaiting_first_render"')
+        ->assertSuccessful();
+    $check = awaitingFrontendHealthCheck('https://example.test/awaiting-unconfigured');
+    expect($check->message)->toBe((string) __('capell-frontend-optimizer::health.artifact_state.awaiting_first_render'))
+        ->and($check->remediation)->toBe((string) __('capell-frontend-optimizer::health.artifact_state.awaiting_bypass_hint'));
+    Http::assertNothingSent();
+
+    $this->travel(61)->minutes();
+
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "awaiting_first_render_overdue"')
+        ->assertFailed();
+    $check = awaitingFrontendHealthCheck('https://example.test/awaiting-unconfigured');
+    expect($check->message)->toBe((string) __('capell-frontend-optimizer::health.artifact_state.awaiting_overdue'))
+        ->and($check->remediation)->toBe((string) __('capell-frontend-optimizer::health.artifact_state.awaiting_bypass_hint'));
+    Http::assertNothingSent();
+})->with([
+    'no secret' => [false, true],
+    'no private origin' => [true, false],
+]);
+
+it('flags an awaiting url as overdue only when a repair run requested it and a later run still finds it awaiting', function (): void {
+    $this->freezeTime();
+    Bus::fake();
+    Http::fake(['*' => Http::response('', 500)]);
+    configureAwaitingFirstRenderRepair();
+    SiteDomain::factory()->create(['domain' => 'example.test', 'scheme' => 'https']);
+    seedAwaitingFirstRenderUrl('https://example.test/awaiting-requested');
+    AwaitingFirstRenderRequestLog::startNewRun();
+
+    $this->travel(120)->minutes();
+
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "awaiting_first_render"')
+        ->assertSuccessful();
+    $check = awaitingFrontendHealthCheck('https://example.test/awaiting-requested');
+    expect($check->message)->toBe((string) __('capell-frontend-optimizer::health.artifact_state.awaiting_first_render'))
+        ->and($check->remediation)->toBe((string) __('capell-frontend-optimizer::health.artifact_state.awaiting_remediation'));
+
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "awaiting_first_render"')
+        ->assertSuccessful();
+    Http::assertSentCount(1);
+
+    AwaitingFirstRenderRequestLog::startNewRun();
+
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "awaiting_first_render_overdue"')
+        ->assertFailed();
+    $check = awaitingFrontendHealthCheck('https://example.test/awaiting-requested');
+    expect($check->message)->toBe((string) __('capell-frontend-optimizer::health.artifact_state.awaiting_overdue'))
+        ->and($check->remediation)->toBe((string) __('capell-frontend-optimizer::health.artifact_state.awaiting_remediation'));
+});
+
+/** @return array{0: Site, 1: Language} */
+function createAwaitingPageSite(string $domainPath = ''): array
+{
+    $language = Language::factory()->create();
+    $site = Site::factory()->language($language)->create();
+    SiteDomain::factory()->default()->site($site)->language($language)->create([
+        'domain' => 'example.test',
+        'scheme' => 'https',
+        'path' => $domainPath === '' ? null : $domainPath,
+    ]);
+
+    return [$site, $language];
+}
+
+function publishAwaitingPage(Site $site, Language $language, string $url): Page
+{
+    $page = Page::factory()->site($site)->create();
+    Translation::factory()->translatable($page)->language($language)->create();
+    PageUrl::query()
+        ->where('pageable_type', $page->getMorphClass())
+        ->where('pageable_id', $page->getKey())
+        ->where('language_id', $language->getKey())
+        ->where('site_id', $site->getKey())
+        ->firstOrFail()
+        ->forceFill(['url' => $url])
+        ->save();
+
+    return $page;
+}
+
+it('drops an awaiting url the application no longer publishes and keeps one it still declares', function (): void {
+    $this->freezeTime();
+    Bus::fake();
+    seedAwaitingFirstRenderUrl('https://example.test/withdrawn', public: false);
+    seedAwaitingFirstRenderUrl('https://example.test/still-public');
+    config()->set('capell-frontend-optimizer.awaiting_first_render.grace_minutes', 60);
+
+    expect(ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender())->toBe(['https://example.test/still-public']);
+
+    // First sighting starts the grace window; the public route is only a warning so far.
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])->assertSuccessful();
+
+    $this->travel(61)->minutes();
+
+    // Only the public route fails the gate; the withdrawn page is not reported.
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('example.test\\/still-public')
+        ->doesntExpectOutputToContain('example.test\\/withdrawn')
+        ->assertFailed();
+});
+
+it('exits successfully when the only awaiting url is one the application no longer publishes', function (): void {
+    $this->freezeTime();
+    Bus::fake();
+    Http::fake(['*' => Http::response('', 404)]);
+    $path = 'capell/frontend-optimizer/critical-css/healthy.css';
+    putFrontendOptimizerStatusCss($path, str_repeat('.ready{display:block}', 16));
+    createFrontendOptimizerStatusArtifact('https://example.test/healthy', OptimizationStatus::Generated->value, $path, attempts: 1);
+    awaitingRouteShapes()->declare('https://example.test/healthy');
+    seedAwaitingFirstRenderUrl('https://example.test/capell-all-access-complete-collection', public: false);
+    $this->travel(120)->minutes();
+
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--probe-storage' => true, '--json' => true])
+        ->doesntExpectOutputToContain('capell-all-access-complete-collection')
+        ->assertSuccessful();
+});
+
+it('never lets the origin status decide: a public url that answers 404 stays awaiting', function (): void {
+    $this->freezeTime();
+    Bus::fake();
+    Http::fake(['*' => Http::response('', 404)]);
+    configureAwaitingFirstRenderRepair();
+    SiteDomain::factory()->create(['domain' => 'example.test', 'scheme' => 'https']);
+    seedAwaitingFirstRenderUrl('https://example.test/misrouted');
+    AwaitingFirstRenderRequestLog::startNewRun();
+
+    $this->artisan('capell:frontend-optimizer:status', ['--repair' => true, '--probe-storage' => true, '--json' => true])->run();
+    AwaitingFirstRenderRequestLog::startNewRun();
+
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "awaiting_first_render_overdue"')
+        ->assertFailed();
+});
+
+it('keeps a page awaiting under a prefixed site domain and at the site root', function (string $domainPath, string $pageUrl, string $publicUrl): void {
+    Bus::fake();
+    [$site, $language] = createAwaitingPageSite($domainPath);
+    publishAwaitingPage($site, $language, $pageUrl);
+    seedAwaitingFirstRenderUrl($publicUrl, public: false);
+
+    expect(ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender())->toBe([$publicUrl]);
+})->with([
+    'prefixed domain' => ['en', '/pricing', 'https://example.test/en/pricing'],
+    'root page' => ['', '/', 'https://example.test'],
+    'plain page' => ['', '/pricing', 'https://example.test/pricing'],
+]);
+
+it('recomputes public state on every run so a republished url is awaiting again immediately', function (): void {
+    Bus::fake();
+    [$site, $language] = createAwaitingPageSite();
+    seedAwaitingFirstRenderUrl('https://example.test/seasonal', public: false);
+
+    expect(ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender())->toBe([]);
+
+    publishAwaitingPage($site, $language, '/seasonal');
+
+    expect(ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender())->toBe(['https://example.test/seasonal']);
+
+    PageUrl::query()->where('url', '/seasonal')->delete();
+
+    expect(ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender())->toBe([]);
+});
+
+it('checks public state without recording redirect hits and keeps the real resolver afterwards', function (): void {
+    Bus::fake();
+    createAwaitingPageSite();
+    seedAwaitingFirstRenderUrl('https://example.test/withdrawn', public: false);
+    $hits = new ArrayObject;
+    $recording = new class($hits) implements RedirectResolver
+    {
+        /** @param ArrayObject<int, string> $hits */
+        public function __construct(private readonly ArrayObject $hits) {}
+
+        public function resolve(Site $site, Language $language, string $url, ?int $pageId = null, ?PageUrl $pageUrl = null): RedirectDecisionData
+        {
+            $this->hits->append($url);
+
+            return new RedirectDecisionData(targetUrl: '/new-home', statusCode: 301);
+        }
+    };
+    app()->instance(RedirectResolver::class, $recording);
+
+    expect(ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender())->toBe([])
+        ->and($hits)->toHaveCount(0)
+        ->and(resolve(RedirectResolver::class))->toBe($recording);
+});
+
+it('treats a resolver failure as public so the url stays under the gate', function (): void {
+    Bus::fake();
+    createAwaitingPageSite();
+    seedAwaitingFirstRenderUrl('https://example.test/unknown', public: false);
+    app()->instance(RouteRenderShapeProvider::class, new class implements RouteRenderShapeProvider
+    {
+        public function shapes(): array
+        {
+            throw new RuntimeException('resolver down');
+        }
+    });
+
+    expect(ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender())->toBe(['https://example.test/unknown']);
+});
+
+it('checks the build directory once per resolver instance', function (): void {
+    File::ensureDirectoryExists(public_path('build/assets'));
+    File::put(public_path('build/assets/frontend-memo.css'), '.live{}');
+    $profile = FrontendRenderProfile::query()->create([
+        'hash' => hash('sha256', 'memo'),
+        'scope' => OptimizationScope::PageUrl->value,
+        'signature' => ['assets' => [['path' => 'https://example.test/build/assets/gone.css']]],
+        'status' => OptimizationStatus::Pending->value,
+    ]);
+    $detector = new RetiredBuildAssetDetector;
+
+    try {
+        expect($detector->isRetired($profile))->toBeTrue();
+        File::delete(public_path('build/assets/frontend-memo.css'));
+        $other = FrontendRenderProfile::query()->create([
+            'hash' => hash('sha256', 'memo-two'),
+            'scope' => OptimizationScope::PageUrl->value,
+            'signature' => ['assets' => [['path' => 'https://example.test/build/assets/gone-too.css']]],
+            'status' => OptimizationStatus::Pending->value,
+        ]);
+
+        expect($detector->isRetired($other))->toBeTrue();
+    } finally {
+        File::delete(public_path('build/assets/frontend-memo.css'));
+    }
+});
+
+it('does not treat profiles as retired when the release serves no local build assets', function (): void {
+    $assets = public_path('build/assets');
+    $moved = null;
+
+    if (File::isDirectory($assets)) {
+        $moved = $assets . '.moved-for-test';
+        File::moveDirectory($assets, $moved);
+    }
+
+    try {
+        $url = 'https://example.test/cdn-assets';
+        $artifact = createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Failed->value, attempts: 8);
+        retireFrontendOptimizerStatusArtifact($artifact, 'frontend-on-cdn.css');
+
+        $status = ResolveCriticalCssUrlStatusesAction::run()->sole();
+
+        expect($status->artifactId)->toBe($artifact->id)
+            ->and($status->retryExhausted)->toBeTrue()
+            ->and(ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender())->toBe([]);
+    } finally {
+        if ($moved !== null) {
+            File::deleteDirectory($assets);
+            File::moveDirectory($moved, $assets);
+        }
+    }
+});
+
+it('lets a live profile overtake a retired one once its selection time is refreshed', function (): void {
+    $this->freezeTime();
+    File::ensureDirectoryExists(public_path('build/assets'));
+    File::put(public_path('build/assets/frontend-live-overtake.css'), '.live{}');
+
+    try {
+        $url = 'https://example.test/overtake';
+        $live = createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Generated->value, attempts: 0, hashSuffix: 'live');
+        $retired = createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Failed->value, attempts: 8, hashSuffix: 'retired');
+
+        foreach ([[$live, 'frontend-live-overtake.css', now()->subHour()], [$retired, 'frontend-gone-overtake.css', now()]] as [$artifact, $bundle, $selectedAt]) {
+            $signature = [
+                ...$artifact->signature,
+                'assets' => [[
+                    'critical_eligible' => true,
+                    'kind' => 'css',
+                    'loading_strategy' => 'deferred',
+                    'path' => 'https://example.test/build/assets/' . $bundle,
+                    'slot' => 'above_fold',
+                ]],
+            ];
+            $artifact->forceFill(['signature' => $signature])->save();
+            $artifact->renderProfiles()->update(['signature' => $signature, 'last_selected_at' => $selectedAt]);
+        }
+
+        expect(ResolveCriticalCssUrlStatusesAction::run()->sole()->artifactId)->toBe($live->id)
+            ->and(ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender())->toBe([]);
+    } finally {
+        File::delete(public_path('build/assets/frontend-live-overtake.css'));
+    }
+});
 
 function configureFrontendOptimizerStatusRuntime(): string
 {

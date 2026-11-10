@@ -4,12 +4,12 @@
     "generatedFor": "deployment-screenshot-runner",
     "requiresInstalledPackage": true,
     "auditStatus": "authentic-installed-app-captured",
-    "auditReason": "Required Marketplace evidence is captured from Frontend Optimizer's real Critical CSS extender on the installed Page edit form.",
+    "auditReason": "Required Marketplace evidence is captured from Frontend Optimiser's real Critical CSS extender on the installed Page edit form.",
     "outputDirectory": "packages/frontend-optimizer/docs/screenshots",
     "entries": [
         {
             "id": "frontend-optimizer-critical-css-page-settings",
-            "title": "Frontend Optimizer Critical CSS page settings.",
+            "title": "Frontend Optimiser Critical CSS page settings.",
             "package": "frontend-optimizer",
             "surface": "admin",
             "targetType": "admin-surface",
@@ -20,7 +20,7 @@
             "user": "admin",
             "required": true,
             "evidenceKind": "installed-app-filament-capture",
-            "notes": "Captured from the real installed Page edit form after opening Frontend Optimizer's Critical CSS tab. No fixture route or generated-artifact preview is used.",
+            "notes": "Captured from the real installed Page edit form after opening Frontend Optimiser's Critical CSS tab. No fixture route or generated-artifact preview is used.",
             "useCase": "An editor configures per-page critical CSS coverage and delivery behaviour.",
             "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-critical-css-page-settings.png",
             "darkScreenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-critical-css-page-settings-dark.png",
@@ -33,7 +33,7 @@
         },
         {
             "id": "frontend-optimizer-profile-assets",
-            "title": "Frontend Optimizer profile asset output.",
+            "title": "Frontend Optimiser profile asset output.",
             "package": "frontend-optimizer",
             "surface": "frontend",
             "targetType": "frontend-url",
@@ -48,7 +48,7 @@
         },
         {
             "id": "frontend-optimizer-critical-css-output",
-            "title": "Illustrative frontend optimizer critical CSS output preview.",
+            "title": "Illustrative Frontend Optimiser critical CSS output preview.",
             "package": "frontend-optimizer",
             "surface": "frontend",
             "targetType": "frontend-url",
@@ -63,7 +63,7 @@
         },
         {
             "id": "frontend-optimizer-settings",
-            "title": "Frontend Optimizer settings.",
+            "title": "Frontend Optimiser settings.",
             "package": "frontend-optimizer",
             "surface": "admin",
             "targetType": "admin-surface",
@@ -72,7 +72,7 @@
             "url": "/admin/extensions?manage=capell-app%2Ffrontend-optimizer&surface=frontend_optimizer",
             "waitFor": ".fi-modal-window:has(input[id$=\"max_inline_css_bytes\"]):has(input[id$=\"playwright_timeout\"])",
             "required": false,
-            "notes": "Capture the native Frontend Optimizer management slide-over on Extensions. Require the real critical CSS enablement, automatic generation, profile scope, viewport tags, timeout and max inline CSS controls; do not submit settings during capture.",
+            "notes": "Capture the native Frontend Optimiser management slide-over on Extensions. Require the real critical CSS enablement, automatic generation, profile scope, viewport tags, timeout and max inline CSS controls; do not submit settings during capture.",
             "useCase": "A developer configures how Capell extracts and inlines critical CSS for public pages.",
             "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-settings.png",
             "user": "admin",
@@ -88,7 +88,7 @@
         {
             "id": "frontend-optimizer-render-profile-detail",
             "surface": "frontend",
-            "reason": "Not captured: Frontend Optimizer has no native render-profile detail page, and the project decision of 2026-10-21 is to add no new product UI. The previous frame rendered an invented profile key, asset counts and cache state from a workbench fixture route, so it was removed rather than kept as evidence. Render-profile and critical CSS artifact state is inspected through the existing commands and the Critical CSS tab on the Page edit form, which is captured in frontend-optimizer-critical-css-page-settings."
+            "reason": "Not captured: Frontend Optimiser has no native render-profile detail page, and the project decision of 2026-10-21 is to add no new product UI. The previous frame rendered an invented profile key, asset counts and cache state from a workbench fixture route, so it was removed rather than kept as evidence. Render-profile and critical CSS artifact state is inspected through the existing commands and the Critical CSS tab on the Page edit form, which is captured in frontend-optimizer-critical-css-page-settings."
         }
     ],
     "notes": "Runtime and CLI tests remain the non-visual proof for emitted asset tags, critical CSS generation, render-profile storage, and pruning."

@@ -11,6 +11,7 @@ use Capell\FrontendOptimizer\Support\CriticalCssGenerationPause;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
@@ -69,7 +70,15 @@ final class ClaimCriticalCssGenerationAction
             return false;
         }
 
-        $artifact->refresh();
+        // The row can be pruned between the claim and the reload (for example
+        // while a rollback restores an older bundle); a vanished artifact has
+        // nothing left to queue and must not abort the caller.
+        try {
+            $artifact->refresh();
+        } catch (ModelNotFoundException) {
+            return false;
+        }
+
         $artifact->renderProfiles()->update(['status' => OptimizationStatus::Queued->value]);
 
         return true;

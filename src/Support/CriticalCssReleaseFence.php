@@ -138,6 +138,7 @@ final class CriticalCssReleaseFence
 
     private function identityFromManifest(string $path): ?string
     {
+        // capell-security-scan: local-stream reads the release artifact manifest in the deployment directory
         $contents = @file_get_contents($path);
 
         if (! is_string($contents) || $contents === '') {

@@ -7,11 +7,14 @@ namespace Capell\FrontendOptimizer\Health;
 use Capell\Core\Contracts\Extensions\ChecksExtensionHealth;
 use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
 use Capell\Core\Enums\Diagnostics\DoctorCheckSeverity;
+use Capell\Core\Support\TableName;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
+use Capell\FrontendOptimizer\Actions\RequestAwaitingFirstRenderUrlsAction;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssUrlStatusesAction;
 use Capell\FrontendOptimizer\Contracts\OptimizingFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Data\CriticalCssUrlStatusData;
 use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
+use Capell\FrontendOptimizer\Support\AwaitingFirstRenderGrace;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Closure;
 use Illuminate\Contracts\Filesystem\Filesystem;
@@ -186,9 +189,11 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
             )]);
         }
 
-        $statuses = ResolveCriticalCssUrlStatusesAction::run();
+        $scan = ResolveCriticalCssUrlStatusesAction::make()->scan();
+        $statuses = $scan['statuses'];
+        $awaiting = $scan['awaiting'];
 
-        if ($statuses->isEmpty()) {
+        if ($statuses->isEmpty() && $awaiting === []) {
             return collect([new DoctorCheckResultData(
                 label: (string) __('capell-frontend-optimizer::health.artifact_state.empty_label'),
                 passed: false,
@@ -197,6 +202,26 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
                 id: 'frontend-optimizer.artifact-state.empty',
             )]);
         }
+
+        $grace = resolve(AwaitingFirstRenderGrace::class);
+        $bypassConfigured = RequestAwaitingFirstRenderUrlsAction::make()->bypassConfigured();
+        $awaitingChecks = collect($awaiting)->map(static function (string $url) use ($grace, $bypassConfigured): DoctorCheckResultData {
+            $withinGrace = ! $grace->isOverdue($url, $bypassConfigured);
+
+            return new DoctorCheckResultData(
+                label: (string) __('capell-frontend-optimizer::health.artifact_state.label', ['url' => $url]),
+                passed: $withinGrace,
+                message: $withinGrace
+                    ? (string) __('capell-frontend-optimizer::health.artifact_state.awaiting_first_render')
+                    : (string) __('capell-frontend-optimizer::health.artifact_state.awaiting_overdue'),
+                remediation: $bypassConfigured
+                    ? (string) __('capell-frontend-optimizer::health.artifact_state.awaiting_remediation')
+                    : (string) __('capell-frontend-optimizer::health.artifact_state.awaiting_bypass_hint'),
+                id: 'frontend-optimizer.artifact-state.' . hash('sha256', $url),
+                severity: $withinGrace ? DoctorCheckSeverity::Warning : DoctorCheckSeverity::Critical,
+                evidence: ['state' => $withinGrace ? 'awaiting_first_render' : 'awaiting_first_render_overdue', 'url' => $url],
+            );
+        });
 
         return $statuses->map(function (CriticalCssUrlStatusData $status): DoctorCheckResultData {
             $passed = $status->state->isDeliverable();
@@ -239,13 +264,13 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
                     'url' => $status->url,
                 ],
             );
-        })->values();
+        })->concat($awaitingChecks)->values();
     }
 
     public function artifactStorageIsReady(): bool
     {
-        return Schema::hasColumns('frontend_render_profiles', ['last_selected_at', 'selection_key'])
-            && Schema::hasColumns('frontend_critical_css_artifacts', [
+        return Schema::hasColumns(TableName::resolve('frontend_render_profiles'), ['last_selected_at', 'selection_key'])
+            && Schema::hasColumns(TableName::resolve('frontend_critical_css_artifacts'), [
                 'generation_attempts',
                 'last_generation_attempt_at',
                 'next_generation_attempt_at',
@@ -317,6 +342,7 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
     public function playwrightDependencyIsDeclared(): bool
     {
         try {
+            // capell-security-scan: local-stream reads this package's own package.json
             $packageJson = json_decode((string) file_get_contents($this->packagePath('package.json')), true, flags: JSON_THROW_ON_ERROR);
 
             if (! is_array($packageJson)) {

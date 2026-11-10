@@ -8,10 +8,12 @@ use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactAction;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 
 it('writes a playwright payload with only critical-eligible stylesheet paths', function (): void {
     Storage::disk('local')->deleteDirectory('capell/frontend-optimizer');
@@ -240,6 +242,13 @@ it('fails closed when staging Basic authentication is enabled without complete c
 });
 
 it('rejects an unregistered critical CSS generation target before launching a browser', function (): void {
+    $scriptPath = storage_path('app/frontend-optimizer-test/unregistered-target.mjs');
+    $sentinel = storage_path('app/frontend-optimizer-test/unregistered-target-started');
+    File::ensureDirectoryExists(dirname($scriptPath));
+    File::delete($sentinel);
+    File::put($scriptPath, 'import { writeFileSync } from "node:fs"; writeFileSync(' . json_encode($sentinel, JSON_THROW_ON_ERROR) . ', "started");');
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+    config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
     $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
         scope: OptimizationScope::Layout,
         context: ['layout' => 'landing'],
@@ -249,6 +258,7 @@ it('rejects an unregistered critical CSS generation target before launching a br
 
     expect(fn (): string => resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact))
         ->toThrow(InvalidArgumentException::class, 'enabled registered site domain');
+    expect(File::exists($sentinel))->toBeFalse();
 });
 
 it('rejects whitespace-only generated CSS', function (): void {
@@ -446,3 +456,26 @@ function playwrightCriticalCssAssetSet(): FrontendAssetSet
         criticalEligible: true,
     );
 }
+
+it('terminates a browser capture that exceeds its process timeout', function (): void {
+    $scriptPath = storage_path('app/frontend-optimizer-test/timeout-fixture.mjs');
+    File::ensureDirectoryExists(dirname($scriptPath));
+    File::put($scriptPath, 'setTimeout(() => {}, 30000);');
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+    config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+    config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
+    app()->bind(FrontendOptimizerSettings::class, static function (): never {
+        throw new RuntimeException('Settings unavailable for timeout fixture.');
+    });
+    config()->set('capell-frontend-optimizer.playwright.timeout', 1);
+    SiteDomain::factory()->create(['domain' => '127.0.0.1', 'scheme' => 'http']);
+    $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'timeout-fixture'],
+        assetSets: [],
+        urls: ['http://127.0.0.1/'],
+    ));
+
+    expect(fn (): string => resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact))
+        ->toThrow(ProcessTimedOutException::class);
+});

@@ -1,6 +1,6 @@
 {
     "whatThisPluginAdds": {
-        "text": "Frontend Optimizer builds deterministic render profiles and generates critical CSS artifacts for published pages, with inherited site, layout, and page scope controls.",
+        "text": "Frontend Optimiser builds deterministic render profiles and generates critical CSS artifacts for published pages, with inherited site, layout, and page scope controls.",
         "evidence": [
             "capell.json",
             "src/Models/FrontendRenderProfile.php",
@@ -9,7 +9,7 @@
         ]
     },
     "surfaceOutcome": {
-        "text": "Developers configure optimization defaults and scope overrides through existing settings and content schemas. Public pages receive profile assets and verified critical CSS without exposing optimization or authoring metadata.",
+        "text": "Developers configure optimisation defaults and scope overrides through existing settings and content schemas. Public pages receive profile assets and verified critical CSS without exposing optimisation or authoring metadata.",
         "evidence": [
             "docs/screenshots.json",
             "src/Filament/Settings/FrontendOptimizerSettingsSchema.php",

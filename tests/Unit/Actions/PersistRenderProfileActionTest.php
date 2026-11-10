@@ -42,3 +42,24 @@ it('preserves an existing manifest path when persistence does not store a new ma
 
     expect($persistedProfile->manifest)->toBe(['path' => 'capell/frontend-optimizer/manifests/profile.json']);
 });
+
+it('refreshes the selection time of the current profile at most once per refresh window', function (): void {
+    $this->freezeTime();
+    $profileData = ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [FrontendAssetSet::make()->css('base', '/build/base.css')],
+    );
+
+    $created = PersistRenderProfileAction::run($profileData);
+    $createdAt = $created->last_selected_at?->getTimestamp() ?? 0;
+
+    $this->travel(PersistRenderProfileAction::SelectionRefreshSeconds - 1)->seconds();
+    expect(PersistRenderProfileAction::run($profileData)->last_selected_at?->getTimestamp())->toBe($createdAt);
+
+    $this->travel(2)->seconds();
+    $refreshed = PersistRenderProfileAction::run($profileData);
+
+    expect($refreshed->last_selected_at?->getTimestamp())->toBeGreaterThan($createdAt)
+        ->and($refreshed->fresh()?->last_selected_at?->getTimestamp())->toBe($refreshed->last_selected_at?->getTimestamp());
+});

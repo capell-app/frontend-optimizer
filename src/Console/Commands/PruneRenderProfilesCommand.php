@@ -15,7 +15,7 @@ final class PruneRenderProfilesCommand extends Command
         {--dry-run : Report matching profiles without deleting rows or files}
         {--json : Output the prune summary as JSON}';
 
-    protected $description = 'Prune stale Frontend Optimizer render profiles and generated asset files.';
+    protected $description = 'Prune stale Frontend Optimiser render profiles and generated asset files.';
 
     public function handle(): int
     {

@@ -6,7 +6,9 @@ namespace Capell\FrontendOptimizer\Console\Commands;
 
 use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
 use Capell\Core\Data\Diagnostics\DoctorReportData;
+use Capell\FrontendOptimizer\Actions\RequestAwaitingFirstRenderUrlsAction;
 use Capell\FrontendOptimizer\Actions\RequeueCriticalCssArtifactsAction;
+use Capell\FrontendOptimizer\Actions\ResolveCriticalCssUrlStatusesAction;
 use Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck;
 use Illuminate\Console\Command;
 
@@ -27,15 +29,18 @@ final class StatusCriticalCssArtifactsCommand extends Command
             ->first(static fn (DoctorCheckResultData $check): bool => $check->id === 'frontend-optimizer.artifact-storage')
             ?->passed === true;
         $requeued = (bool) $this->option('repair') && $artifactStorageReady
-            ? RequeueCriticalCssArtifactsAction::run()
+            ? RequeueCriticalCssArtifactsAction::run() + RequestAwaitingFirstRenderUrlsAction::run(
+                ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender(),
+            )
             : 0;
 
         if ($requeued > 0) {
             $checks = FrontendOptimizerHealthCheck::runDiagnostics(probeStorage: $probeStorage);
         }
 
-        $failed = $checks->contains(static fn (DoctorCheckResultData $check): bool => ! $check->passed && ($check->evidence['state'] ?? null) !== 'unverified');
-        $unverified = $checks->contains(static fn (DoctorCheckResultData $check): bool => ($check->evidence['state'] ?? null) === 'unverified');
+        $pendingStates = ['unverified'];
+        $failed = $checks->contains(static fn (DoctorCheckResultData $check): bool => ! $check->passed && ! in_array($check->evidence['state'] ?? null, $pendingStates, true));
+        $unverified = $checks->contains(static fn (DoctorCheckResultData $check): bool => in_array($check->evidence['state'] ?? null, $pendingStates, true));
         $report = new DoctorReportData(
             status: $failed ? 'failed' : ($unverified ? 'unverified' : 'passed'),
             checks: $checks->values(),
@@ -70,6 +75,7 @@ final class StatusCriticalCssArtifactsCommand extends Command
                 $check->label,
                 (string) match (true) {
                     ($check->evidence['state'] ?? null) === 'unverified' => __('capell-frontend-optimizer::health.state_unverified'),
+                    in_array($check->evidence['state'] ?? null, ['awaiting_first_render', 'awaiting_first_render_overdue'], true) => __('capell-frontend-optimizer::health.state_awaiting'),
                     $check->passed => __('capell-frontend-optimizer::commands.status.state_ok'),
                     default => __('capell-frontend-optimizer::commands.status.state_failed'),
                 },

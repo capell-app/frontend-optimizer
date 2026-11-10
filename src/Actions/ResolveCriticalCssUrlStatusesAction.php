@@ -9,7 +9,9 @@ use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CanonicalPageUrlMatcher;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
+use Capell\FrontendOptimizer\Support\PublicUrlState;
 use Capell\FrontendOptimizer\Support\RenderProfileSelectionKey;
+use Capell\FrontendOptimizer\Support\RetiredBuildAssetDetector;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsFake;
@@ -25,12 +27,34 @@ final class ResolveCriticalCssUrlStatusesAction
         private readonly CanonicalPageUrlMatcher $canonicalPageUrlMatcher,
         private readonly CriticalCssSettings $criticalCssSettings,
         private readonly RenderProfileSelectionKey $selectionKey,
+        private readonly RetiredBuildAssetDetector $retiredBuildAssets,
+        private readonly PublicUrlState $publicUrlState,
     ) {}
 
     /** @return Collection<int, CriticalCssUrlStatusData> */
     public function handle(): Collection
     {
+        return $this->scan()['statuses'];
+    }
+
+    /**
+     * Public URLs whose only render profiles belong to a build the running
+     * release no longer serves. They have no artifact to judge until the live
+     * release renders them once. A URL the application no longer publishes (see
+     * PublicUrlState, recomputed on every call) is retired, not awaiting.
+     *
+     * @return list<string>
+     */
+    public function awaitingFirstRender(): array
+    {
+        return $this->scan()['awaiting'];
+    }
+
+    /** @return array{statuses: Collection<int, CriticalCssUrlStatusData>, awaiting: list<string>} */
+    public function scan(): array
+    {
         $statuses = collect();
+        $retiredUrls = [];
         $seenSelections = [];
         $seenUrls = [];
 
@@ -39,10 +63,22 @@ final class ResolveCriticalCssUrlStatusesAction
             ->latest('last_selected_at')
             ->latest('id')
             ->get()
-            ->each(function (FrontendRenderProfile $profile) use ($statuses, &$seenSelections, &$seenUrls): void {
+            ->each(function (FrontendRenderProfile $profile) use ($statuses, &$retiredUrls, &$seenSelections, &$seenUrls): void {
                 $artifact = $profile->criticalCssArtifact;
 
                 if (! $artifact instanceof FrontendCriticalCssArtifact) {
+                    return;
+                }
+
+                if ($this->retiredBuildAssets->isRetired($profile)) {
+                    if (! $this->criticalCssSettings->profileDisablesCriticalCss($profile->signature)) {
+                        foreach ($this->urls($artifact) as $url) {
+                            if ($this->urlIsCurrentlyPublic($profile, $url)) {
+                                $retiredUrls[$url] = true;
+                            }
+                        }
+                    }
+
                     return;
                 }
 
@@ -74,7 +110,13 @@ final class ResolveCriticalCssUrlStatusesAction
                 }
             });
 
-        return $statuses->sortBy('url')->values();
+        return [
+            'statuses' => $statuses->sortBy('url')->values(),
+            'awaiting' => array_values(array_filter(
+                array_diff(array_map('strval', array_keys($retiredUrls)), array_map('strval', array_keys($seenUrls))),
+                fn (string $url): bool => $this->publicUrlState->isPublic($url),
+            )),
+        ];
     }
 
     private function urlIsCurrentlyPublic(FrontendRenderProfile $profile, string $url): bool

@@ -117,7 +117,7 @@ it('does not dispatch duplicate critical css jobs while a profile is already que
     Storage::disk('local')->assertMissing($manifestPath);
 });
 
-it('does not update selection recency when the current profile is prepared again', function (): void {
+it('does not update selection recency inside the refresh window when the current profile is prepared again', function (): void {
     Storage::fake('local');
     Bus::fake();
     config()->set('queue.default', 'database');
@@ -131,7 +131,7 @@ it('does not update selection recency when the current profile is prepared again
         'url' => 'https://example.test/landing',
     ];
     $profile = PrepareRenderProfileAction::run(...$arguments);
-    $selectedAt = now()->subDay();
+    $selectedAt = now()->subMinutes(2);
     $profile->forceFill(['last_selected_at' => $selectedAt])->saveQuietly();
     $persistedSelectedAt = $profile->refresh()->last_selected_at;
 

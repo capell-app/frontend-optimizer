@@ -18,7 +18,7 @@ final class GenerateCriticalCssArtifactsCommand extends Command
         {--verify : Verify selected artifacts without generating them}
         {--json : Output the result as JSON}';
 
-    protected $description = 'Generate or verify Frontend Optimizer critical CSS artifacts synchronously.';
+    protected $description = 'Generate or verify Frontend Optimiser critical CSS artifacts synchronously.';
 
     public function handle(): int
     {

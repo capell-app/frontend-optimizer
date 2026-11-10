@@ -1,0 +1,22 @@
+{
+    "create_frontend_critical_css_artifacts_table": {
+        "names": [
+            "2026_07_13_000001_create_frontend_critical_css_artifacts_table"
+        ],
+        "sha256": [
+            "d0976a2cf20ce5b9572c7742fb3053b5dab699122141c092518f1a1499969e3a",
+            "ecca0ccfc1bc42576b5731bbe7eb0ff80957a51b0d07b817d8a1ac5473a3f41b",
+            "f87078eab1d7f3d1131bfd45c300838df0e43d9cbec0a6947795ff56a49bd295"
+        ]
+    },
+    "create_frontend_optimizer_tables": {
+        "names": [
+            "2026_05_07_000001_create_frontend_optimizer_tables",
+            "2026_05_10_190851_01_create_frontend_optimizer_tables"
+        ],
+        "sha256": [
+            "22ebe82b8eede0b41bd1469442621a1af8df28d6837ebad46712cbdc8b66ff99",
+            "bc4ff44e4425adcb7b25bf4eb15a8ace33a247456cb7ab135a2c87ae9c37eef6"
+        ]
+    }
+}

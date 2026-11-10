@@ -8,6 +8,7 @@ use Capell\FrontendOptimizer\Data\RenderProfileData;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\RenderProfileSelectionKey;
+use Illuminate\Database\Eloquent\Builder;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 
@@ -18,6 +19,13 @@ class PersistRenderProfileAction
 {
     use AsFake;
     use AsObject;
+
+    /**
+     * Live renders refresh a profile's selection time at most this often, so the
+     * most recently selected profile is the one the live release is serving
+     * without a write on every request.
+     */
+    public const int SelectionRefreshSeconds = 600;
 
     public function __construct(private readonly RenderProfileSelectionKey $selectionKey) {}
 
@@ -50,6 +58,10 @@ class PersistRenderProfileAction
             ->latest('id')
             ->value('id') === $renderProfile->getKey();
 
+        if ($isCurrentSelection) {
+            $this->refreshSelection($renderProfile);
+        }
+
         $values = [
             'label' => $profile->label,
             'last_selected_at' => $isCurrentSelection ? $renderProfile->last_selected_at : now(),
@@ -69,5 +81,28 @@ class PersistRenderProfileAction
         }
 
         return $renderProfile;
+    }
+
+    private function refreshSelection(FrontendRenderProfile $renderProfile): void
+    {
+        $refreshedAt = now();
+        $threshold = $refreshedAt->copy()->subSeconds(self::SelectionRefreshSeconds);
+
+        if ($renderProfile->last_selected_at !== null && $renderProfile->last_selected_at->greaterThan($threshold)) {
+            return;
+        }
+
+        $updated = FrontendRenderProfile::query()
+            ->whereKey($renderProfile->getKey())
+            ->where(static function (Builder $query) use ($threshold): void {
+                $query->whereNull('last_selected_at')
+                    ->orWhere('last_selected_at', '<=', $threshold);
+            })
+            ->update(['last_selected_at' => $refreshedAt]);
+
+        if ($updated === 1) {
+            $renderProfile->last_selected_at = $refreshedAt;
+            $renderProfile->syncOriginalAttribute('last_selected_at');
+        }
     }
 }

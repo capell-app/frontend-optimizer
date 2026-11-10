@@ -14,6 +14,17 @@ return [
 
     'coverage_cache_seconds' => 60,
 
+    // A public URL whose profiles all belong to a previous build is a warning,
+    // not a failure, for this long after the release switch (or after it was
+    // first seen waiting) while repair cannot run, and until a repair run has
+    // requested it. Each repair run renders URLs one at a time for at most the
+    // time budget.
+    'awaiting_first_render' => [
+        'grace_minutes' => Env::get('CAPELL_FRONTEND_OPTIMIZER_AWAITING_GRACE_MINUTES', 60),
+        'repair_time_budget_seconds' => Env::get('CAPELL_FRONTEND_OPTIMIZER_AWAITING_REPAIR_BUDGET_SECONDS', 900),
+        'request_timeout_seconds' => 10,
+    ],
+
     'generation_claim_timeout_seconds' => 900,
 
     'queue' => Env::get('CAPELL_FRONTEND_OPTIMIZER_QUEUE', 'default'),
@@ -52,6 +63,8 @@ return [
     ],
 
     'playwright' => [
+        // Loopback origin that reaches this host's origin renderer directly.
+        'private_request_origin' => Env::get('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN'),
         'capture_concurrency' => Env::get('CAPELL_FRONTEND_OPTIMIZER_CAPTURE_CONCURRENCY', 4),
         'target_headers' => (static function (): array {
             $raw = Env::get('CAPELL_FRONTEND_OPTIMIZER_TARGET_HEADERS_JSON');

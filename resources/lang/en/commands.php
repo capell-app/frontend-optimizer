@@ -15,17 +15,17 @@ return [
         'column_check' => 'Check',
         'column_result' => 'Result',
         'column_state' => 'State',
-        'requeued' => 'Re-enqueued :count critical CSS artifact(s).',
+        'requeued' => 'Critical CSS artifacts re-enqueued: :count.',
         'state_failed' => 'Failed',
         'state_ok' => 'OK',
     ],
     'generate_critical_css' => [
         'selection_missing' => 'One or more selected critical CSS artifacts do not exist.',
         'selection_required' => 'Select at least one --artifact or use --all.',
-        'summary' => 'Selected :selected artifact(s), generated :generated, verified :verified, skipped :skipped, failed :failed.',
+        'summary' => 'Selected :selected artifacts, generated :generated, verified :verified, skipped :skipped, failed :failed.',
     ],
     'prune_profiles' => [
         'dry_run' => 'Dry run only; no render profiles or generated files were deleted.',
-        'summary' => 'Matched :matched render profile(s), including :noncanonical noncanonical Page URL profile(s); deleted :deleted profile(s), including :deleted_noncanonical noncanonical profile(s), and removed :files generated file(s). Retention: :days day(s), cutoff: :cutoff.',
+        'summary' => 'Matched :matched render profiles, including :noncanonical noncanonical Page URL profiles; deleted :deleted profiles, including :deleted_noncanonical noncanonical profiles, and removed :files generated files. Retention: :days days, cutoff: :cutoff.',
     ],
 ];

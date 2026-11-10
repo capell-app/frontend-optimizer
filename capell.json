@@ -2,7 +2,7 @@
     "manifest-version": 3,
     "name": "capell-app/frontend-optimizer",
     "slug": "frontend-optimizer",
-    "displayName": "Frontend Optimizer",
+    "displayName": "Frontend Optimiser",
     "kind": "package",
     "capellApiVersion": "^1.0",
     "version": "1.0.0",
@@ -24,7 +24,9 @@
         "conflicts": []
     },
     "providers": {
-        "metadata": [],
+        "metadata": [
+            "Capell\\FrontendOptimizer\\Providers\\MigrationMetadataServiceProvider"
+        ],
         "install": [],
         "runtime": [
             "Capell\\FrontendOptimizer\\Providers\\FrontendOptimizerServiceProvider"
@@ -162,10 +164,7 @@
             "encryptedFields": [
                 "Capell\\FrontendOptimizer\\Models\\FrontendOptimizationRun::$message"
             ],
-            "hashedTokenFields": [
-                "frontend_critical_css_artifacts.hash",
-                "frontend_render_profiles.hash"
-            ],
+            "hashedTokenFields": [],
             "redactedOutputClasses": [
                 "Capell\\FrontendOptimizer\\Actions\\GenerateCriticalCssAction",
                 "Capell\\FrontendOptimizer\\Actions\\GenerateCriticalCssArtifactsAction",
@@ -181,9 +180,12 @@
             "forbidPublicBladeQueries": true
         },
         "externalHttpClients": {
-            "requiresTimeouts": false,
-            "requiresSecretRedaction": false,
-            "clients": []
+            "requiresTimeouts": true,
+            "requiresSecretRedaction": true,
+            "clients": [
+                "Capell\\FrontendOptimizer\\Actions\\RequestAwaitingFirstRenderUrlsAction",
+                "Capell\\FrontendOptimizer\\Support\\PlaywrightCriticalCssGenerator"
+            ]
         },
         "adminSurface": {
             "authorization": "panel-auth",
@@ -214,7 +216,7 @@
     "healthChecks": [
         {
             "key": "frontend-optimizer.package-health",
-            "label": "Frontend Optimizer package surfaces, providers, and install health are discoverable by Diagnostics.",
+            "label": "Frontend Optimiser package surfaces, providers, and install health are discoverable by Diagnostics.",
             "class": "Capell\\FrontendOptimizer\\Health\\FrontendOptimizerHealthCheck",
             "severity": "critical",
             "surface": "frontend"
@@ -228,10 +230,26 @@
     },
     "marketplace": {
         "summary": "Faster first paint for public Capell pages: automatic above-the-fold critical CSS extracted from your real rendered pages, plus smart deferring of non-critical CSS and JavaScript.",
+        "problem": "Our published pages can make visitors wait for styles needed only later in the page.",
+        "outcome": "Our published pages can use generated critical CSS when a fresh artefact is available.",
+        "faq": [
+            {
+                "question": "What happens before critical CSS is ready?",
+                "answer": "The full stylesheet remains blocking until a fresh critical CSS artefact is available."
+            },
+            {
+                "question": "Where can optimisation be configured?",
+                "answer": "Defaults and scope overrides are configured through settings and content schemas."
+            },
+            {
+                "question": "Can optimisation cover more than one page?",
+                "answer": "Teams can opt into broader layout or site scopes instead of the page URL default."
+            }
+        ],
         "screenshots": [
             {
                 "path": "docs/screenshots/frontend-optimizer-critical-css-page-settings.png",
-                "alt": "Frontend Optimizer Critical CSS controls on the installed Page edit form",
+                "alt": "Frontend Optimiser Critical CSS controls on the installed Page edit form",
                 "caption": "Configure page-level critical CSS coverage and delivery on a real installed content surface"
             }
         ],
