@@ -1,6 +1,6 @@
 # Assets And Render Profiles
 
-Frontend Optimiser turns Capell public asset manifests into render profiles. A render profile is a stable hash built from the asset list, optimization scope, and context.
+Frontend Optimiser turns Capell public asset manifests into render profiles. A render profile is a stable hash built from the asset list, optimisation scope, and context.
 
 Use this package for public frontend CSS and JavaScript delivery. Do not use it for admin assets.
 
@@ -9,7 +9,7 @@ Use this package for public frontend CSS and JavaScript delivery. Do not use it 
 | Surface                                  | Purpose                                                                |
 | ---------------------------------------- | ---------------------------------------------------------------------- |
 | `FrontendAssetSet`                       | Fluent builder for CSS and JavaScript asset definitions.               |
-| `CapellFrontendAssetManifestRenderer`    | Converts Capell public asset manifests into optimizer render profiles. |
+| `CapellFrontendAssetManifestRenderer`    | Converts Capell public asset manifests into optimiser render profiles. |
 | `ResolveRenderProfileAction`             | Merges asset sets and creates the profile hash/signature.              |
 | `StoreRenderProfileManifestAction`       | Persists the generated manifest.                                       |
 | `GenerateCriticalCssAction`              | Runs the configured `CriticalCssGenerator`.                            |
@@ -19,7 +19,7 @@ See [Critical CSS](critical-css.md) for the URL-based Playwright generation flow
 
 ## Capell Frontend Manifest Integration
 
-When the package is installed, `FrontendOptimizerServiceProvider` binds Capell's `FrontendAssetManifestRenderer` contract to `CapellFrontendAssetManifestRenderer`. Public frontend head rendering continues to receive the standard `FrontendAssetManifestData`, but the optimizer converts eager CSS and JavaScript requirements into a scoped `FrontendAssetSet`.
+When the package is installed, `FrontendOptimizerServiceProvider` binds Capell's `FrontendAssetManifestRenderer` contract to `CapellFrontendAssetManifestRenderer`. Public frontend head rendering continues to receive the standard `FrontendAssetManifestData`, but the optimiser converts eager CSS and JavaScript requirements into a scoped `FrontendAssetSet`.
 
 The Foundation theme stylesheet (`theme-foundation:css`) is marked as critical-CSS eligible and rendered with a deferred loading strategy once generated critical CSS exists. Until that file exists, the renderer falls back to a blocking stylesheet link for the eligible stylesheet so public pages do not flash unstyled content. Other manifest CSS remains blocking, and JavaScript remains deferred/module output.
 
@@ -57,8 +57,8 @@ Render stored assets from Blade after the manifest has been persisted:
 
 | Key                                                                  | Use                                                                              |
 | -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `capell-frontend-optimizer.enabled`                                  | Enables optimization behavior.                                                   |
-| `capell-frontend-optimizer.scope`                                    | Default optimization scope.                                                      |
+| `capell-frontend-optimizer.enabled`                                  | Enables optimisation behaviour.                                                  |
+| `capell-frontend-optimizer.scope`                                    | Default optimisation scope.                                                      |
 | `capell-frontend-optimizer.paths.manifests`                          | Storage path for render manifests.                                               |
 | `capell-frontend-optimizer.paths.critical_css`                       | Storage path for generated critical CSS.                                         |
 | `capell-frontend-optimizer.playwright.node_binary`                   | Node binary used by the Playwright generator.                                    |

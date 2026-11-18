@@ -127,6 +127,14 @@ function createFrontendOptimizerStatusArtifact(
     return $artifact;
 }
 
+/** Backdates an artifact past the window in which a missing artifact still counts as being generated. */
+function ageFrontendOptimizerStatusArtifact(FrontendCriticalCssArtifact $artifact): FrontendCriticalCssArtifact
+{
+    $artifact->forceFill(['created_at' => now()->subHours(2)])->saveQuietly();
+
+    return $artifact;
+}
+
 function putFrontendOptimizerStatusCss(string $path, string $css, bool $validManifest = true): void
 {
     Storage::disk('local')->put($path, $css);
@@ -234,7 +242,7 @@ it('reports per-url exists missing stale and oversize states with attempt eviden
     putFrontendOptimizerStatusCss($stalePath, str_repeat('.stale{display:block}', 16), validManifest: false);
     putFrontendOptimizerStatusCss($oversizePath, str_repeat('.large{display:block}', 24));
     createFrontendOptimizerStatusArtifact('https://example.test/ready', OptimizationStatus::Generated->value, $validPath, attempts: 1);
-    createFrontendOptimizerStatusArtifact('https://example.test/missing', OptimizationStatus::Failed->value, attempts: 3);
+    ageFrontendOptimizerStatusArtifact(createFrontendOptimizerStatusArtifact('https://example.test/missing', OptimizationStatus::Failed->value, attempts: 3));
     createFrontendOptimizerStatusArtifact('https://example.test/stale', OptimizationStatus::Generated->value, $stalePath, attempts: 2);
     createFrontendOptimizerStatusArtifact('https://example.test/oversize', OptimizationStatus::Generated->value, $oversizePath, attempts: 4, maxBytes: 300);
 
@@ -339,6 +347,7 @@ it('runs the manifest recovery command to requeue a due artifact once and fails 
         attempts: 1,
     );
     $artifact->forceFill(['next_generation_attempt_at' => now()->subMinute()])->save();
+    ageFrontendOptimizerStatusArtifact($artifact);
 
     $this->artisan(frontendOptimizerRecoveryManifestCommand() . ' --json')
         ->expectsOutputToContain('"status": "failed"')
@@ -1032,4 +1041,120 @@ it('does not enroll urls that explicitly disable critical css generation', funct
     ]);
 
     expect(ResolveCriticalCssUrlStatusesAction::run())->toBeEmpty();
+});
+
+it('reads the site list once per scan however many retired urls it checks', function (): void {
+    File::ensureDirectoryExists(public_path('build/assets'));
+
+    try {
+        foreach (['/one', '/two', '/three'] as $path) {
+            seedAwaitingFirstRenderUrl('https://example.test' . $path, public: false);
+        }
+
+        $siteQueries = 0;
+        $siteTable = (new Site)->getTable();
+        DB::listen(function ($query) use (&$siteQueries, $siteTable): void {
+            if (preg_match('/from [`"]?' . preg_quote($siteTable, '/') . '[`"]?(?![\w])/i', $query->sql) === 1) {
+                $siteQueries++;
+            }
+        });
+
+        ResolveCriticalCssUrlStatusesAction::make()->scan();
+
+        expect($siteQueries)->toBe(1);
+    } finally {
+        File::delete(public_path('build/assets/frontend-present-awaiting.css'));
+    }
+});
+
+it('loads the site list once per scan however many awaiting urls it checks', function (): void {
+    Bus::fake();
+    [$site, $language] = createAwaitingPageSite();
+
+    foreach (['/one', '/two', '/three'] as $path) {
+        publishAwaitingPage($site, $language, $path);
+        seedAwaitingFirstRenderUrl('https://example.test' . $path, public: false);
+    }
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $awaiting = ResolveCriticalCssUrlStatusesAction::make()->awaitingFirstRender();
+
+    $siteListQueries = collect(DB::getQueryLog())
+        ->filter(static fn (array $query): bool => preg_match('/^select \* from [`"]?sites[`"]?\b/i', (string) $query['query']) === 1)
+        ->count();
+    DB::disableQueryLog();
+
+    expect($awaiting)->toHaveCount(3)
+        ->and($siteListQueries)->toBe(1);
+});
+
+it('treats a newly created artifact that is still being generated as a warning inside the grace window and a failure after it', function (string $status, int $attempts): void {
+    $this->freezeTime();
+    config()->set('capell-frontend-optimizer.awaiting_first_render.grace_minutes', 60);
+    $artifact = createFrontendOptimizerStatusArtifact('https://example.test/regenerating', $status, attempts: $attempts);
+
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "generation_pending"')
+        ->expectsOutputToContain('"warning_count": 1')
+        ->expectsOutputToContain('"status": "passed"')
+        ->assertSuccessful();
+
+    $this->travel(61)->minutes();
+
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "missing"')
+        ->expectsOutputToContain('"status": "failed"')
+        ->assertFailed();
+    expect($artifact->fresh()?->generation_attempts)->toBe($attempts);
+})->with([
+    'queued and never attempted' => [OptimizationStatus::Queued->value, 0],
+    'running its first attempt' => [OptimizationStatus::Running->value, 1],
+    'failed and waiting for its retry' => [OptimizationStatus::Failed->value, 3],
+]);
+
+it('keeps a newly created artifact failing once its generation retries are exhausted', function (): void {
+    $this->freezeTime();
+    createFrontendOptimizerStatusArtifact('https://example.test/exhausted', OptimizationStatus::Failed->value, attempts: 8);
+
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "missing"')
+        ->expectsOutputToContain('"retry_exhausted": true')
+        ->assertFailed();
+});
+
+it('keeps an artifact that was created before the grace window failing when its generated css is missing', function (): void {
+    $this->freezeTime();
+    ageFrontendOptimizerStatusArtifact(createFrontendOptimizerStatusArtifact('https://example.test/lost-css', OptimizationStatus::Queued->value, attempts: 1));
+
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "missing"')
+        ->expectsOutputToContain('"status": "failed"')
+        ->assertFailed();
+});
+
+it('keeps failing an artifact that was generated once and lost its css, even after a repair claims it', function (): void {
+    Bus::fake();
+    $this->freezeTime();
+    $artifact = createFrontendOptimizerStatusArtifact('https://example.test/was-generated', OptimizationStatus::Generated->value, attempts: 0);
+    $artifact->forceFill(['generated_at' => now()->subMinutes(4)])->saveQuietly();
+
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--repair' => true, '--json' => true])
+        ->expectsOutputToContain('"requeued": 1')
+        ->expectsOutputToContain('"state": "missing"')
+        ->expectsOutputToContain('"status": "failed"')
+        ->assertFailed();
+    expect($artifact->fresh()?->status)->toBe(OptimizationStatus::Queued->value);
+});
+
+it('does not let a creation time in the future extend the generation window', function (): void {
+    $this->freezeTime();
+    $artifact = createFrontendOptimizerStatusArtifact('https://example.test/clock-skew', OptimizationStatus::Queued->value, attempts: 1);
+    $artifact->forceFill(['created_at' => now()->addHours(2)])->saveQuietly();
+
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"state": "missing"')
+        ->expectsOutputToContain('"status": "failed"')
+        ->assertFailed();
 });

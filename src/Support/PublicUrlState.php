@@ -13,6 +13,7 @@ use Capell\Frontend\Actions\ResolvePublicPageRequestAction;
 use Capell\Frontend\Data\PageResolutionData;
 use Capell\Frontend\Data\PublicPageResolutionInputData;
 use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
+use Illuminate\Support\Collection;
 use Throwable;
 
 /**
@@ -27,29 +28,41 @@ use Throwable;
  * Any failure to find out counts as public, so a problem here keeps a URL under
  * the status gate instead of hiding it.
  */
-final readonly class PublicUrlState
+final class PublicUrlState
 {
+    /** @var array<string, true>|null */
+    private ?array $representativeUrls = null;
+
+    /** @var Collection<int, Site>|null */
+    private ?Collection $sites = null;
+
     public function __construct(
         private CanonicalPageUrlMatcher $urls,
         private RouteRenderShapeProvider $routeShapes,
     ) {}
+
+    /**
+     * Drop the route shapes and site list held for the current scan, so the next
+     * scan reads them afresh instead of serving a stale answer.
+     */
+    public function beginScan(): void
+    {
+        $this->representativeUrls = null;
+        $this->sites = null;
+    }
 
     public function isPublic(string $url): bool
     {
         try {
             $normalized = $this->urls->normalize($url);
 
-            foreach ($this->routeShapes->shapes() as $shape) {
-                foreach ($shape->representativeUrls as $representativeUrl) {
-                    if ($this->urls->normalize($representativeUrl) === $normalized) {
-                        return true;
-                    }
-                }
+            if (isset($this->representativeUrls()[$normalized])) {
+                return true;
             }
 
             $resolution = ResolveSiteDomainAction::run(
                 SiteRequestTargetData::fromUrl($url),
-                Site::query()->excludingPreview()->with('siteDomains')->get(),
+                $this->sites ??= Site::query()->excludingPreview()->with('siteDomains')->get(),
             );
 
             if ($resolution === null) {
@@ -74,6 +87,24 @@ final readonly class PublicUrlState
         } catch (Throwable) {
             return true;
         }
+    }
+
+    /** @return array<string, true> */
+    private function representativeUrls(): array
+    {
+        if ($this->representativeUrls !== null) {
+            return $this->representativeUrls;
+        }
+
+        $normalized = [];
+
+        foreach ($this->routeShapes->shapes() as $shape) {
+            foreach ($shape->representativeUrls as $representativeUrl) {
+                $normalized[$this->urls->normalize($representativeUrl)] = true;
+            }
+        }
+
+        return $this->representativeUrls = $normalized;
     }
 
     /**

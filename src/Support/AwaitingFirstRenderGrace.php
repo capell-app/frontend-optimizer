@@ -32,10 +32,25 @@ final class AwaitingFirstRenderGrace
 
     public function withinGrace(string $url): bool
     {
-        $minutes = config('capell-frontend-optimizer.awaiting_first_render.grace_minutes', 60);
-        $minutes = is_numeric($minutes) ? max(0, (int) $minutes) : 60;
+        return $this->startedAt($url)->addMinutes($this->minutes())->isFuture();
+    }
 
-        return $this->startedAt($url)->addMinutes($minutes)->isFuture();
+    /**
+     * Whether something that began at $startedAt (an artifact's creation, for
+     * example) is still inside the same window a first render is allowed. A start
+     * time in the future (after a clock correction) never opens the window.
+     */
+    public function windowOpenSince(CarbonInterface $startedAt): bool
+    {
+        return ! $startedAt->isFuture()
+            && $startedAt->copy()->addMinutes($this->minutes())->isFuture();
+    }
+
+    private function minutes(): int
+    {
+        $minutes = config('capell-frontend-optimizer.awaiting_first_render.grace_minutes', 60);
+
+        return is_numeric($minutes) ? max(0, (int) $minutes) : 60;
     }
 
     private function startedAt(string $url): CarbonInterface

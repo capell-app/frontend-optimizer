@@ -12,7 +12,7 @@ For local package development, use the host app's Composer repository configurat
 
 ## Generation Flow
 
-1. `PrepareRenderProfileAction` receives the resolved asset sets, inherited optimization scope, and deterministic public coverage URLs.
+1. `PrepareRenderProfileAction` receives the resolved asset sets, inherited optimisation scope, and deterministic public coverage URLs.
 2. The package persists the asset render profile separately from a shared `FrontendCriticalCssArtifact`. Profiles with different JavaScript but the same CSS coverage reuse the artifact.
 3. On the first public miss, `GenerateCriticalCssJob` is queued when automatic generation is enabled. The response continues with a blocking full stylesheet.
 4. `GenerateCriticalCssAction` calls `CriticalCssGenerator`; the default binding is `PlaywrightCriticalCssGenerator`.
@@ -134,7 +134,7 @@ current artifact; it must not run this maintenance scan over every profile and
 public URL. Existing historical failures remain visible until successful
 generation or explicit reconciliation establishes that they can be removed.
 
-Generated critical CSS is also retained when the deferred full stylesheet itself fails to load. Critical-eligible links carry Core's stylesheet-recovery metadata and load `/vendor/capell-frontend/stylesheet-recovery.js` before the stylesheet. The runtime:
+Generated critical CSS is also retained when the deferred full stylesheet itself fails to load. Critical-eligible links carry Core's stylesheet-recovery metadata, and Core's stylesheet-recovery runtime runs before the stylesheet. Core inlines the runtime as a script authorised by a content hash (`StylesheetRecoveryRenderer::cspHashSource()`), never a per-response nonce, so cached and exported HTML stays valid under any later response's Content Security Policy; add that `'sha256-…'` source to `script-src`. When inlining is off (`capell-frontend.stylesheet_recovery.inline`) or the runtime file is unavailable, the page loads `/vendor/capell-frontend/stylesheet-recovery.js` as an external script instead. The runtime:
 
 - keeps the generated critical CSS in place;
 - loads the host's stable fallback stylesheet;
@@ -150,7 +150,7 @@ Non-CMS public layouts can opt into the same generated critical-CSS pipeline by 
 
 Each `RouteRenderShapeData` supplies a stable `route:*` key, Laravel route name, absolute representative URLs, Vite CSS entry, and optional scalar variant metadata. Variant metadata is part of the profile signature and is the place for application-owned inputs such as theme timestamps. The route profile signature also includes the request host, built bundle digest, and the existing critical-CSS settings signature (including the inline byte budget).
 
-Matching uses Laravel's current route name, not the request URL, so query strings do not create separate profiles. If no deliverable artifact exists, no shape matches, the request is authenticated, the feature is disabled, Vite is hot, or profile preparation fails, the component returns the exact blocking Vite markup from `@vite([$bundle])`, preserving hot-client, CSP, integrity, preload, and custom-attribute behavior. Route coverage is limited to active domains and paths owned by the current site. When bundle, budget, or variant inputs change, stale route profiles and orphaned artifacts are retired by stable route-and-host identity without crossing host boundaries. Artifact promotion continues through `InvalidateGeneratedCriticalCssCacheAction`, including the existing full-page output-cache invalidation.
+Matching uses Laravel's current route name, not the request URL, so query strings do not create separate profiles. If no deliverable artifact exists, no shape matches, the request is authenticated, the feature is disabled, Vite is hot, or profile preparation fails, the component returns the exact blocking Vite markup from `@vite([$bundle])`, preserving hot-client, CSP, integrity, preload, and custom-attribute behaviour. Route coverage is limited to active domains and paths owned by the current site. When bundle, budget, or variant inputs change, stale route profiles and orphaned artifacts are retired by stable route-and-host identity without crossing host boundaries. Artifact promotion continues through `InvalidateGeneratedCriticalCssCacheAction`, including the existing full-page output-cache invalidation.
 
 Automatic generation requires a queue connection whose driver is `database`, `redis`, `sqs` or `beanstalkd`. Other drivers, including `sync`, `deferred`, `background` and `failover`, leave missing artifacts on blocking stylesheet output without claiming or dispatching generation. Deferred execution and failover to a deferred connection can still occupy the web process after the response.
 
@@ -179,7 +179,7 @@ Generated styles carry an artifact hash in `data-critical-css`, and each respons
 
 ## Page Type Opt-Out
 
-Some page types are not worth optimizing. The package adds a page type setting:
+Some page types are not worth optimising. The package adds a page type setting:
 
 ```text
 meta.frontend_optimizer.disable_critical_css
@@ -197,7 +197,7 @@ The extension settings page is backed by `FrontendOptimizerSettings` and `Fronte
 | --------------------------------------------- | -------------------------------------------------------------------- |
 | `frontend_optimizer.enable_critical_css`      | Enables inline generated CSS.                                        |
 | `frontend_optimizer.automatic_generation`     | Queues generation when a profile is missing CSS.                     |
-| `frontend_optimizer.profile_scope`            | Default optimization scope.                                          |
+| `frontend_optimizer.profile_scope`            | Default optimisation scope.                                          |
 | `frontend_optimizer.viewports`                | Viewport width/height pairs for extraction.                          |
 | `frontend_optimizer.fold_multiplier`          | Multiplies viewport height for fold detection.                       |
 | `frontend_optimizer.extra_fold_pixels`        | Adds a fixed buffer below the fold.                                  |

@@ -1,6 +1,6 @@
 {
     "name": "capell-app/frontend-optimizer",
-    "description": "Faster first paint for public Capell pages: automatic above-the-fold critical CSS extracted from your real rendered pages, plus smart deferring of non-critical CSS and JavaScript.",
+    "description": "Generate and inline first-screen CSS for published Capell pages using a background browser, with site, layout and page settings.",
     "type": "library",
     "license": "proprietary",
     "require": {

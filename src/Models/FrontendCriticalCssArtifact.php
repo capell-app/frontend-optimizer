@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonInterface|null $last_generation_attempt_at
  * @property CarbonInterface|null $next_generation_attempt_at
  * @property CarbonInterface|null $generated_at
+ * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
  */
 final class FrontendCriticalCssArtifact extends Model

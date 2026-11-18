@@ -1,0 +1,102 @@
+[
+    {
+        "claim": "Visitors on any device see the top of each page drawn from a few styles already built into it.",
+        "evidence": [
+            "src/Support/RenderProfileAssetRenderer.php",
+            "src/Support/CapellFrontendResourcePlanRenderer.php",
+            "resources/js/generate-critical-css.mjs"
+        ]
+    },
+    {
+        "claim": "The full stylesheet, the file that sets how everything looks, downloads behind it.",
+        "evidence": [
+            "src/Support/RenderProfileAssetRenderer.php",
+            "src/Support/CapellFrontendResourcePlanRenderer.php",
+            "resources/js/generate-critical-css.mjs"
+        ]
+    },
+    {
+        "claim": "Without that, the browser holds the page back until the whole file has arrived.",
+        "evidence": [
+            "src/Support/RenderProfileAssetRenderer.php",
+            "resources/lang/en/settings.php"
+        ]
+    },
+    {
+        "claim": "The edit forms for a site, a layout or a page each get a Critical CSS tab, for the first-screen styles.",
+        "evidence": [
+            "src/Filament/Extenders/FrontendOptimizerSiteSchemaExtender.php",
+            "src/Filament/Extenders/FrontendOptimizerLayoutSchemaExtender.php",
+            "src/Filament/Extenders/FrontendOptimizerPageSchemaExtender.php",
+            "src/Filament/Support/CriticalCssScopeFields.php",
+            "resources/lang/en/settings.php"
+        ]
+    },
+    {
+        "claim": "It sets how pages are grouped when styles are built.",
+        "evidence": [
+            "src/Filament/Support/CriticalCssScopeFields.php",
+            "resources/lang/en/settings.php",
+            "src/Actions/ResolveOptimizationScopeAction.php"
+        ]
+    },
+    {
+        "claim": "A page without its own choice takes its layout's, then its site's.",
+        "evidence": ["src/Actions/ResolveOptimizationScopeAction.php"]
+    },
+    {
+        "claim": "On any one page you can choose Disable above-the-fold CSS, and that page goes back to the ordinary stylesheet.",
+        "evidence": [
+            "src/Filament/Support/CriticalCssScopeFields.php",
+            "resources/lang/en/settings.php",
+            "src/Actions/ClaimCriticalCssGenerationAction.php"
+        ]
+    },
+    {
+        "claim": "Building the styles needs Chromium, a browser engine, and Node, which runs JavaScript.",
+        "evidence": [
+            "resources/js/generate-critical-css.mjs",
+            "src/Support/CriticalCssGeneratorRuntime.php",
+            "src/Support/PlaywrightCriticalCssGenerator.php",
+            "package.json"
+        ]
+    },
+    {
+        "claim": "Both must be on the server that runs your background jobs.",
+        "evidence": [
+            "src/Jobs/GenerateCriticalCssJob.php",
+            "src/Support/CriticalCssGeneratorRuntime.php",
+            "config/capell-frontend-optimizer.php"
+        ]
+    },
+    {
+        "claim": "The default queue must use the database, Redis, SQS or Beanstalkd, and Capell skips the work on any other.",
+        "evidence": [
+            "src/Support/CriticalCssSettings.php",
+            "src/Actions/ClaimCriticalCssGenerationAction.php"
+        ]
+    },
+    {
+        "claim": "A developer installs Chromium once with a command the package provides.",
+        "evidence": ["package.json"]
+    },
+    {
+        "claim": "The first visit to a page gets the normal stylesheet while Chromium opens the page at three screen sizes, in light and dark, and saves the styles it finds.",
+        "evidence": [
+            "src/Actions/PrepareRenderProfileAction.php",
+            "src/Support/RenderProfileAssetRenderer.php",
+            "src/Settings/FrontendOptimizerSettings.php",
+            "src/Support/PlaywrightCriticalCssGenerator.php",
+            "resources/js/generate-critical-css.mjs",
+            "src/Actions/GenerateCriticalCssAction.php"
+        ]
+    },
+    {
+        "claim": "Later visits get those saved styles in the page itself.",
+        "evidence": [
+            "src/Actions/GenerateCriticalCssAction.php",
+            "src/Actions/InvalidateGeneratedCriticalCssCacheAction.php",
+            "src/Support/RenderProfileAssetRenderer.php"
+        ]
+    }
+]

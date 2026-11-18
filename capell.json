@@ -6,7 +6,7 @@
     "kind": "package",
     "capellApiVersion": "^1.0",
     "version": "1.0.0",
-    "description": "Generate critical CSS for published pages using deterministic render profiles and inherited site, layout and page controls. Public responses keep the full stylesheet blocking until a fresh critical CSS artefact is available.",
+    "description": "Builds the styles needed for the top of each page in a background browser and inlines them, loading the full stylesheet afterwards.",
     "product": {
         "group": "Capell Operations",
         "tier": "premium",
@@ -229,34 +229,46 @@
         "privateDocsRequested": true
     },
     "marketplace": {
-        "summary": "Faster first paint for public Capell pages: automatic above-the-fold critical CSS extracted from your real rendered pages, plus smart deferring of non-critical CSS and JavaScript.",
-        "problem": "Our published pages can make visitors wait for styles needed only later in the page.",
-        "outcome": "Our published pages can use generated critical CSS when a fresh artefact is available.",
+        "summary": "Each page carries the styles for its first screen, chosen by site, layout or page, and any one page can switch them off.",
+        "description": "Generate the styles for the first screen of each published page, with no hand-written CSS. A background browser captures pages at phone, tablet and desktop sizes, in light and dark, and Capell inlines the result. Switch it off for a single page from its Critical CSS tab.",
+        "problem": "I worry visitors on phones stare at a blank screen while my large stylesheet downloads.",
+        "outcome": "Visitors see the top of a page without waiting for the whole stylesheet to download.",
         "faq": [
             {
-                "question": "What happens before critical CSS is ready?",
-                "answer": "The full stylesheet remains blocking until a fresh critical CSS artefact is available."
+                "question": "What does a visitor get the first time a page is opened?",
+                "answer": "The normal stylesheet, while Chromium opens the page at three screen sizes in light and dark and saves the styles it finds. Later visits get those saved styles in the page itself."
             },
             {
-                "question": "Where can optimisation be configured?",
-                "answer": "Defaults and scope overrides are configured through settings and content schemas."
+                "question": "What does my server need for Frontend Optimiser to work?",
+                "answer": "Chromium and Node on the server that runs your background jobs, and a default queue that uses the database, Redis, SQS or Beanstalkd. On any other queue Capell skips the work. A developer installs Chromium once with a command the package provides."
             },
             {
-                "question": "Can optimisation cover more than one page?",
-                "answer": "Teams can opt into broader layout or site scopes instead of the page URL default."
+                "question": "Can I turn it off for one page?",
+                "answer": "Yes. On that page's Critical CSS tab choose Disable above-the-fold CSS, and the page goes back to the ordinary stylesheet."
+            },
+            {
+                "question": "Which settings does a page use if I don't choose any?",
+                "answer": "A page without its own choice takes its layout's, then its site's. Each of those edit forms has its own Critical CSS tab."
             }
         ],
         "screenshots": [
             {
                 "path": "docs/screenshots/frontend-optimizer-critical-css-page-settings.png",
-                "alt": "Frontend Optimiser Critical CSS controls on the installed Page edit form",
-                "caption": "Configure page-level critical CSS coverage and delivery on a real installed content surface"
+                "alt": "Critical CSS tab on a page edit form with a scope set to Inherit and a Disable above-the-fold CSS switch",
+                "caption": "Leave a page on its layout's setting, or switch it back to the ordinary stylesheet."
             }
         ],
         "categories": ["foundation", "frontend"]
     },
     "scopes": ["frontend"],
     "contributionTraceability": {
-        "deferredContributions": []
+        "deferredContributions": [],
+        "contributions": [
+            {
+                "type": "admin-page",
+                "key": "extension-management-surface:capell-app/frontend-optimizer:settings:frontend_optimizer",
+                "providerBucket": "runtime"
+            }
+        ]
     }
 }

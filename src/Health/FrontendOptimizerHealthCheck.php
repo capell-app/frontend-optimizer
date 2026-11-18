@@ -224,17 +224,23 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
         });
 
         return $statuses->map(function (CriticalCssUrlStatusData $status): DoctorCheckResultData {
-            $passed = $status->state->isDeliverable();
+            $deliverable = $status->state->isDeliverable();
+            $passed = $deliverable || $status->generationPending;
 
             return new DoctorCheckResultData(
                 label: (string) __('capell-frontend-optimizer::health.artifact_state.label', ['url' => $status->url]),
                 passed: $passed,
-                message: $passed
-                    ? (string) __('capell-frontend-optimizer::health.artifact_state.passed', [
+                message: match (true) {
+                    $deliverable => (string) __('capell-frontend-optimizer::health.artifact_state.passed', [
                         'bytes' => $status->bytes ?? 0,
                         'attempts' => $status->attempts,
-                    ])
-                    : (string) __(
+                    ]),
+                    $status->generationPending => (string) __('capell-frontend-optimizer::health.artifact_state.generation_pending', [
+                        'attempts' => $status->attempts,
+                        'limit' => resolve(CriticalCssSettings::class)->generationRetryMaxAttempts(),
+                        'next' => $status->nextAttemptAt ?? (string) __('capell-frontend-optimizer::health.values.not_scheduled'),
+                    ]),
+                    default => (string) __(
                         $status->state === CriticalCssArtifactState::Truncated
                             ? 'capell-frontend-optimizer::health.artifact_state.truncated'
                             : 'capell-frontend-optimizer::health.artifact_state.failed',
@@ -249,10 +255,12 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
                                 : 'capell-frontend-optimizer::health.values.no'),
                         ],
                     ),
-                remediation: $passed
+                },
+                remediation: $deliverable
                     ? null
                     : (string) __('capell-frontend-optimizer::health.artifact_state.remediation'),
                 id: 'frontend-optimizer.artifact-state.' . hash('sha256', $status->url),
+                severity: $status->generationPending ? DoctorCheckSeverity::Warning : DoctorCheckSeverity::Critical,
                 evidence: [
                     'artifact_id' => $status->artifactId,
                     'attempts' => $status->attempts,
@@ -260,8 +268,9 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
                     'max_bytes' => $status->maxBytes,
                     'next_attempt_at' => $status->nextAttemptAt,
                     'retry_exhausted' => $status->retryExhausted,
-                    'state' => $status->state->value,
+                    'state' => $status->generationPending ? 'generation_pending' : $status->state->value,
                     'url' => $status->url,
+                    ...($status->generationPending ? ['warning_count' => 1] : []),
                 ],
             );
         })->concat($awaitingChecks)->values();

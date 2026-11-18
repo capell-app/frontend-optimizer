@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Data\CriticalCssUrlStatusData;
+use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
+use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\AwaitingFirstRenderGrace;
 use Capell\FrontendOptimizer\Support\CanonicalPageUrlMatcher;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\PublicUrlState;
@@ -29,6 +32,7 @@ final class ResolveCriticalCssUrlStatusesAction
         private readonly RenderProfileSelectionKey $selectionKey,
         private readonly RetiredBuildAssetDetector $retiredBuildAssets,
         private readonly PublicUrlState $publicUrlState,
+        private readonly AwaitingFirstRenderGrace $grace,
     ) {}
 
     /** @return Collection<int, CriticalCssUrlStatusData> */
@@ -53,6 +57,8 @@ final class ResolveCriticalCssUrlStatusesAction
     /** @return array{statuses: Collection<int, CriticalCssUrlStatusData>, awaiting: list<string>} */
     public function scan(): array
     {
+        $this->publicUrlState->beginScan();
+
         $statuses = collect();
         $retiredUrls = [];
         $seenSelections = [];
@@ -113,8 +119,8 @@ final class ResolveCriticalCssUrlStatusesAction
         return [
             'statuses' => $statuses->sortBy('url')->values(),
             'awaiting' => array_values(array_filter(
-                array_diff(array_map('strval', array_keys($retiredUrls)), array_map('strval', array_keys($seenUrls))),
-                fn (string $url): bool => $this->publicUrlState->isPublic($url),
+                array_diff(array_map(strval(...), array_keys($retiredUrls)), array_map(strval(...), array_keys($seenUrls))),
+                $this->publicUrlState->isPublic(...),
             )),
         ];
     }
@@ -143,6 +149,8 @@ final class ResolveCriticalCssUrlStatusesAction
             $artifact->signature,
         );
 
+        $retryExhausted = $artifact->generation_attempts >= $this->criticalCssSettings->generationRetryMaxAttempts();
+
         return new CriticalCssUrlStatusData(
             url: $url,
             artifactId: $artifact->id,
@@ -154,8 +162,28 @@ final class ResolveCriticalCssUrlStatusesAction
                 : null,
             bytes: $state->bytes,
             maxBytes: $state->maxBytes,
-            retryExhausted: $artifact->generation_attempts >= $this->criticalCssSettings->generationRetryMaxAttempts(),
+            retryExhausted: $retryExhausted,
+            generationPending: $this->generationIsPending($artifact, $state->state, $retryExhausted),
         );
+    }
+
+    /**
+     * A release that changes the CSS bundle creates a new artifact for every
+     * public URL, and the queue generates them one after another, so each has no
+     * usable CSS for a while. That is progress, not a fault, while the artifact is
+     * young and still has retries left. An older artifact that lost its CSS, one
+     * that has run out of retries, one that was ever generated (it has lost or
+     * corrupted output it once had, and a repair claim must not hide that), and one
+     * marked generated whose output does not validate are still failures.
+     */
+    private function generationIsPending(FrontendCriticalCssArtifact $artifact, CriticalCssArtifactState $state, bool $retryExhausted): bool
+    {
+        return ! $retryExhausted
+            && $artifact->status !== OptimizationStatus::Generated->value
+            && $artifact->generated_at === null
+            && in_array($state, [CriticalCssArtifactState::Missing, CriticalCssArtifactState::Stale], true)
+            && $artifact->created_at instanceof CarbonInterface
+            && $this->grace->windowOpenSince($artifact->created_at);
     }
 
     /** @return list<string> */

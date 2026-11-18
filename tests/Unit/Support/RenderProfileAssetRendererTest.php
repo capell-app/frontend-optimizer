@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Capell\Frontend\Support\Assets\StylesheetRecoveryRenderer;
 use Capell\FrontendOptimizer\Actions\PersistRenderProfileAction;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactStateAction;
 use Capell\FrontendOptimizer\Actions\ResolveRenderProfileAction;
@@ -182,24 +183,36 @@ it('keeps a stable fallback while a deferred critical stylesheet recovers', func
     );
 
     $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
-    $runtimePosition = strpos($html, 'stylesheet-recovery.js');
+    $recovery = resolve(StylesheetRecoveryRenderer::class);
+    $runtimePosition = strpos($html, 'data-capell-stylesheet-recovery-runtime');
     $stylesheetPosition = strpos($html, 'frontend-old.css');
     throw_if($runtimePosition === false || $stylesheetPosition === false, RuntimeException::class, 'Recovery markup is incomplete.');
 
-    // The exact tag matters, and `defer` in particular is a correctness bug, not
-    // a style choice: the recovery runtime works purely by registering
-    // capture-phase 'error'/'load' listeners and performs no retrospective scan.
-    // A deferred script executes only after the document is parsed, by which
-    // point the recovery-eligible <link> has already been requested and may have
-    // already fired its error event - so recovery silently never fires for the
-    // one case it exists to handle. capell-app/frontend 1.0.51 removed `defer`
-    // (capell#533); this assertion is what pins that ordering guarantee.
+    // The runtime must run before the stylesheet link is parsed, and `defer` is a
+    // correctness bug, not a style choice: the runtime only registers
+    // capture-phase 'error'/'load' listeners and performs no retrospective scan, so
+    // a deferred script registers too late to see the failure it exists to handle.
+    // Core inlines the runtime, authorised by a content hash rather than a nonce,
+    // so cached HTML stays valid under any later response's policy; the external
+    // tag is the fallback when inlining is off or the file is unavailable.
     expect($html)
-        ->toContain('<script src="/vendor/capell-frontend/stylesheet-recovery.js" data-capell-stylesheet-recovery-runtime></script>')
+        ->toContain($recovery->runtimeTag())
         ->toContain('data-capell-stylesheet-recovery')
         ->toContain('data-capell-stylesheet-fallback="/build/fallback/resources/css/capell/frontend.css"')
+        ->not->toMatch('/<script[^>]*\sdefer[\s>]/')
         ->and($runtimePosition)
         ->toBeLessThan($stylesheetPosition);
+
+    // Releases of Core before the inline runtime have no hash source and use the external tag.
+    $hashSource = method_exists($recovery, 'cspHashSource') ? $recovery->cspHashSource() : null;
+
+    if ($hashSource === null) {
+        expect($html)->toContain('src="/vendor/capell-frontend/stylesheet-recovery.js"');
+    } else {
+        // Inlined: no per-response nonce is frozen into the cached markup.
+        expect($html)->not->toContain('src="/vendor/capell-frontend/stylesheet-recovery.js"')
+            ->and($html)->not->toContain('nonce=');
+    }
 });
 
 it('drops stored asset and hint URLs outside the configured public asset origins', function (): void {

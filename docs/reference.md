@@ -6,10 +6,10 @@ Developer reference for `capell-app/frontend-optimizer`. Start with the [README]
 
 ## Package Details
 
-Frontend Optimiser is an **Available**, **Schema-owning** Capell package in the **Capell Operations** product group. It ships as `capell-app/frontend-optimizer` and extends these surfaces: admin, console, frontend.
+Frontend Optimiser is an **Available** Capell package in the **Capell Operations** product group. It ships as `capell-app/frontend-optimizer` and extends these surfaces: admin, console, frontend.
 
 - Status: Available
-- Tier: premium
+- Tier: paid
 - Bundle: operations
 - Composer package: `capell-app/frontend-optimizer`
 - Namespace: `Capell\FrontendOptimizer`

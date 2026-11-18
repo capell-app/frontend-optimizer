@@ -2,6 +2,12 @@
 
 <!-- prettier-ignore-start -->
 
+Visitors on any device see the top of each page drawn from a few styles already built into it. The full stylesheet, the file that sets how everything looks, downloads behind it. Without that, the browser holds the page back until the whole file has arrived.
+
+The edit forms for a site, a layout or a page each get a Critical CSS tab, for the first-screen styles. It sets how pages are grouped when styles are built. A page without its own choice takes its layout's, then its site's. On any one page you can choose Disable above-the-fold CSS, and that page goes back to the ordinary stylesheet.
+
+Building the styles needs Chromium, a browser engine, and Node, which runs JavaScript. Both must be on the server that runs your background jobs. The default queue must use the database, Redis, SQS or Beanstalkd, and Capell skips the work on any other. A developer installs Chromium once with a command the package provides. The first visit to a page gets the normal stylesheet while Chromium opens the page at three screen sizes, in light and dark, and saves the styles it finds. Later visits get those saved styles in the page itself.
+
 ## What it does for you
 
 Frontend Optimiser can generate and inline above-the-fold CSS so public pages render their first visible content more quickly. It generates this Critical CSS automatically when a render profile does not already have it; there is no day-to-day cache-clearing action in the admin.

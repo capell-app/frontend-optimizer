@@ -8,7 +8,7 @@ Start at the [package README](../README.md) when deciding whether to install thi
 
 | Doc                                                         | Use it for                                                                           |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [Admin Guide](admin-guide.md)                               | Configure frontend optimization profiles and inspect their outcomes.                 |
+| [Admin Guide](admin-guide.md)                               | Configure frontend optimisation profiles and inspect their outcomes.                 |
 | [Assets And Render Profiles](assets-and-render-profiles.md) | Focused package workflow, setup, troubleshooting, or implementation details.         |
 | [Critical CSS](critical-css.md)                             | URL-based above-the-fold CSS generation, settings, fallbacks, and page type opt-out. |
 | [Overview](overview.md)                                     | Package boundary, runtime surfaces, install notes, and first troubleshooting path.   |

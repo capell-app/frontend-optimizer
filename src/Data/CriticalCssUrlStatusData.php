@@ -19,5 +19,6 @@ final class CriticalCssUrlStatusData extends Data
         public ?int $bytes,
         public int $maxBytes,
         public bool $retryExhausted,
+        public bool $generationPending = false,
     ) {}
 }

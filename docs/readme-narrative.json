@@ -1,22 +1,4 @@
 {
-    "whatThisPluginAdds": {
-        "text": "Frontend Optimiser builds deterministic render profiles and generates critical CSS artifacts for published pages, with inherited site, layout, and page scope controls.",
-        "evidence": [
-            "capell.json",
-            "src/Models/FrontendRenderProfile.php",
-            "src/Models/FrontendCriticalCssArtifact.php",
-            "src/Actions/GenerateCriticalCssArtifactsAction.php"
-        ]
-    },
-    "surfaceOutcome": {
-        "text": "Developers configure optimisation defaults and scope overrides through existing settings and content schemas. Public pages receive profile assets and verified critical CSS without exposing optimisation or authoring metadata.",
-        "evidence": [
-            "docs/screenshots.json",
-            "src/Filament/Settings/FrontendOptimizerSettingsSchema.php",
-            "src/Filament/Extenders/FrontendOptimizerPageSchemaExtender.php",
-            "tests/Unit/Support/RenderProfileAssetRendererTest.php"
-        ]
-    },
     "whyItMatters": {
         "developers": {
             "text": "Actions separate scope resolution, profile persistence, asset rendering, critical CSS generation, and retention, while the full stylesheet remains blocking until a fresh artifact exists.",
@@ -25,15 +7,6 @@
                 "src/Actions/PersistRenderProfileAction.php",
                 "src/Actions/RenderProfileAssetsAction.php",
                 "tests/Unit/Actions/GenerateCriticalCssArtifactsActionTest.php"
-            ]
-        },
-        "teams": {
-            "text": "Teams start with a safe page-URL default, can opt into broader layout or site scopes where appropriate, and regenerate or prune artifacts after frontend changes.",
-            "evidence": [
-                "docs/admin-guide.md",
-                "src/Filament/Extenders/FrontendOptimizerSiteSchemaExtender.php",
-                "src/Actions/PruneRenderProfilesAction.php",
-                "tests/Unit/Filament/FrontendOptimizerPageTypeConfiguratorTest.php"
             ]
         }
     }

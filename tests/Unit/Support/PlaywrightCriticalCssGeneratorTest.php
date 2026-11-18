@@ -479,3 +479,14 @@ it('terminates a browser capture that exceeds its process timeout', function ():
     expect(fn (): string => resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact))
         ->toThrow(ProcessTimedOutException::class);
 });
+
+it('refuses registered site domains on internal addresses that PHP treats as public', function (string $address): void {
+    config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', false);
+    SiteDomain::factory()->create(['domain' => $address, 'scheme' => 'https']);
+
+    expect(fn (): array => resolve(PlaywrightCriticalCssGenerator::class)->resolveSafeTarget('https://' . $address . '/'))
+        ->toThrow(InvalidArgumentException::class, 'Critical CSS generation target is not allowed.');
+})->with([
+    'carrier-grade NAT' => '100.64.0.10',
+    'benchmarking range' => '198.18.0.10',
+]);

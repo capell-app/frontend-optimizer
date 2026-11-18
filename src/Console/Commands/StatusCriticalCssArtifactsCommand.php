@@ -76,6 +76,7 @@ final class StatusCriticalCssArtifactsCommand extends Command
                 (string) match (true) {
                     ($check->evidence['state'] ?? null) === 'unverified' => __('capell-frontend-optimizer::health.state_unverified'),
                     in_array($check->evidence['state'] ?? null, ['awaiting_first_render', 'awaiting_first_render_overdue'], true) => __('capell-frontend-optimizer::health.state_awaiting'),
+                    ($check->evidence['state'] ?? null) === 'generation_pending' => __('capell-frontend-optimizer::health.state_generating'),
                     $check->passed => __('capell-frontend-optimizer::commands.status.state_ok'),
                     default => __('capell-frontend-optimizer::commands.status.state_failed'),
                 },

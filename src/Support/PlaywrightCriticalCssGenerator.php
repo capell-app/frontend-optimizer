@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Support;
 
 use Capell\Core\Models\SiteDomain;
+use Capell\Core\Support\Http\PublicAddressPolicy;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\AssetKind;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
@@ -148,9 +149,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         }
 
         throw_if(
-            $addresses === [] || (! $privateTargetsAllowed && collect($addresses)->contains(
-                fn (string $address): bool => filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false,
-            )),
+            $addresses === [] || (! $privateTargetsAllowed && ! resolve(PublicAddressPolicy::class)->allPublic($addresses)),
             InvalidArgumentException::class,
             'Critical CSS generation target is not allowed.',
         );
@@ -324,9 +323,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         $privateTargetsAllowed = config('capell-frontend-optimizer.playwright.allow_private_network_targets') === true;
 
         throw_if(
-            $addresses === [] || (! $privateTargetsAllowed && collect($addresses)->contains(
-                fn (string $address): bool => filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false,
-            )),
+            $addresses === [] || (! $privateTargetsAllowed && ! resolve(PublicAddressPolicy::class)->allPublic($addresses)),
             InvalidArgumentException::class,
             'Configured asset URL is not allowed.',
         );

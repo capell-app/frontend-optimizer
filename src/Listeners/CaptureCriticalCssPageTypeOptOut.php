@@ -4,14 +4,20 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Listeners;
 
+use Capell\Core\Facades\CapellCore;
 use Capell\Core\Models\Blueprint;
 use Capell\Frontend\Events\FrontendContextResolved;
+use Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider;
 use Illuminate\Database\Eloquent\Model;
 
 final class CaptureCriticalCssPageTypeOptOut
 {
     public function handle(FrontendContextResolved $event): void
     {
+        if (! CapellCore::isPackageEnabled(FrontendOptimizerServiceProvider::$packageName)) {
+            return;
+        }
+
         $page = $event->context->page();
 
         if (! $page instanceof Model) {
