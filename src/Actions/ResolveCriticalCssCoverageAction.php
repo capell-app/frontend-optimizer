@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Actions;
 
+use Capell\Core\Data\Rendering\FrontendResourceContextData;
 use Capell\Core\Models\Layout;
 use Capell\Core\Models\Page;
 use Capell\Core\Models\PageUrl;
 use Capell\Core\Models\SiteDomain;
-use Capell\Frontend\Data\FrontendResourceContextData;
 use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Data\CriticalCssCoverageData;
 use Capell\FrontendOptimizer\Data\RouteRenderShapeData;

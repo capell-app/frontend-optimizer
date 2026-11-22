@@ -24,11 +24,13 @@ If your developer has not set up background processing, leave **Automatic genera
 2. Set the **Profile scope** to decide how the optimised styles are grouped (for example per layout). A broader scope reuses one optimised set across more pages; a narrower scope tailors it more closely.
 3. Save.
 
-### How to clear optimised files after a big change
+### How to refresh optimised files after a big change
 
-1. After a large design or content change, the streamlined files may be out of date.
-2. Ask whoever manages the site to clear the optimised files, or use the clear option if it is available to you.
-3. The files rebuild on their own as visitors load pages, so clearing them is safe.
+There is no clear button. Optimised files are rebuilt in the background, and only when the setup below is in place. Until a fresh file exists, visitors get the normal full stylesheet, so a stale or failed file does not break the page.
+
+1. After a large design or content change, open a page that looks wrong once, so its render profile is queued again.
+2. Confirm **Enable critical CSS** and **Automatic generation** are on, and that the page's own above-the-fold setting has not been disabled.
+3. If the page still looks wrong after a few minutes, ask your developer to check the background processing and Diagnostics, using the operator notes at the end of this guide.
 
 ### How to leave the advanced settings alone
 
@@ -60,9 +62,17 @@ If your developer has not set up background processing, leave **Automatic genera
 
 ## Troubleshooting
 
-| What you see                                    | What it means                                                | What to do                                                                           |
-| ----------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| A page looks wrong after a big change           | The optimised files are out of date                          | Clear the optimised files so they rebuild as pages load                              |
-| You are unsure about a setting                  | It is one of the advanced tuning options                     | Leave the safe defaults on and ask your developer before changing it                 |
-| The site still feels slow                       | Optimisation may be off, or the cause is elsewhere           | Confirm **Enable critical CSS** is on; raise persistent slowness with your developer |
-| Turning on **Automatic generation** worries you | The background work needs proper queueing to run out of band | Confirm with your developer that background processing is set up first               |
+| What you see                                    | What it means                                                | What to do                                                                                           |
+| ----------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| A page looks wrong after a big change           | The optimised files are out of date, or have not rebuilt yet | Open the page once, confirm the queue worker is running, and ask your developer to check Diagnostics |
+| You are unsure about a setting                  | It is one of the advanced tuning options                     | Leave the safe defaults on and ask your developer before changing it                                 |
+| The site still feels slow                       | Optimisation may be off, or the cause is elsewhere           | Confirm **Enable critical CSS** is on; raise persistent slowness with your developer                 |
+| Turning on **Automatic generation** worries you | The background work needs proper queueing to run out of band | Confirm with your developer that background processing is set up first                               |
+
+## Operator notes (developers)
+
+- A queue worker must be running with a `database`, `redis`, `sqs` or `beanstalkd` driver, with Node, Playwright and Chromium available to it.
+- Generation must not be paused for a deployment.
+- After a failed attempt the next one waits 1 minute, 5 minutes, 15 minutes, 1 hour, 6 hours, then 1 day. After 8 attempts the profile stops until repaired.
+- The scheduled repair (`status --repair --probe-storage`) runs every 30 minutes in the `production` environment only. Elsewhere, run it by hand when you need it.
+- Run `capell:frontend-optimizer:status --repair` and read the attempt and next-attempt state in Diagnostics. Once the cause is fixed, regenerate with `capell:frontend-optimizer:generate-critical-css`.

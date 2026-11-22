@@ -195,7 +195,7 @@ it('declares shipped admin configurator and operational contribution metadata', 
             'type' => 'scheduled-job',
             'class' => FrontendOptimizerRecoveryScheduleContribution::class,
             'command' => 'capell:frontend-optimizer:status --repair --probe-storage',
-            'frequency' => 'everyFiveMinutes',
+            'frequency' => 'everyThirtyMinutes',
         ])
         ->and($contributes)->toContain([
             'type' => 'setting',

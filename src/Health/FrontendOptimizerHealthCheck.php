@@ -15,6 +15,7 @@ use Capell\FrontendOptimizer\Contracts\OptimizingFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Data\CriticalCssUrlStatusData;
 use Capell\FrontendOptimizer\Enums\CriticalCssArtifactState;
 use Capell\FrontendOptimizer\Support\AwaitingFirstRenderGrace;
+use Capell\FrontendOptimizer\Support\CriticalCssGenerationPause;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Closure;
 use Illuminate\Contracts\Filesystem\Filesystem;
@@ -205,7 +206,22 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
 
         $grace = resolve(AwaitingFirstRenderGrace::class);
         $bypassConfigured = RequestAwaitingFirstRenderUrlsAction::make()->bypassConfigured();
-        $awaitingChecks = collect($awaiting)->map(static function (string $url) use ($grace, $bypassConfigured): DoctorCheckResultData {
+        // A deployment pauses generation while it switches releases. Nothing can render or
+        // generate until it resumes, so an undelivered URL is waiting on the pause, not failing.
+        $generationPaused = resolve(CriticalCssGenerationPause::class)->isPaused();
+        $awaitingChecks = collect($awaiting)->map(static function (string $url) use ($grace, $bypassConfigured, $generationPaused): DoctorCheckResultData {
+            if ($generationPaused) {
+                return new DoctorCheckResultData(
+                    label: (string) __('capell-frontend-optimizer::health.artifact_state.label', ['url' => $url]),
+                    passed: true,
+                    message: (string) __('capell-frontend-optimizer::health.artifact_state.generation_paused', ['attempts' => 0]),
+                    remediation: null,
+                    id: 'frontend-optimizer.artifact-state.' . hash('sha256', $url),
+                    severity: DoctorCheckSeverity::Warning,
+                    evidence: ['state' => 'generation_paused', 'url' => $url, 'warning_count' => 1],
+                );
+            }
+
             $withinGrace = ! $grace->isOverdue($url, $bypassConfigured);
 
             return new DoctorCheckResultData(
@@ -223,8 +239,28 @@ final class FrontendOptimizerHealthCheck implements ChecksExtensionHealth
             );
         });
 
-        return $statuses->map(function (CriticalCssUrlStatusData $status): DoctorCheckResultData {
+        return $statuses->map(function (CriticalCssUrlStatusData $status) use ($generationPaused): DoctorCheckResultData {
             $deliverable = $status->state->isDeliverable();
+
+            if ($generationPaused && ! $deliverable && ! $status->retryExhausted
+                && in_array($status->state, [CriticalCssArtifactState::Missing, CriticalCssArtifactState::Stale], true)) {
+                return new DoctorCheckResultData(
+                    label: (string) __('capell-frontend-optimizer::health.artifact_state.label', ['url' => $status->url]),
+                    passed: true,
+                    message: (string) __('capell-frontend-optimizer::health.artifact_state.generation_paused', ['attempts' => $status->attempts]),
+                    remediation: null,
+                    id: 'frontend-optimizer.artifact-state.' . hash('sha256', $status->url),
+                    severity: DoctorCheckSeverity::Warning,
+                    evidence: [
+                        'artifact_id' => $status->artifactId,
+                        'attempts' => $status->attempts,
+                        'state' => 'generation_paused',
+                        'url' => $status->url,
+                        'warning_count' => 1,
+                    ],
+                );
+            }
+
             $passed = $deliverable || $status->generationPending;
 
             return new DoctorCheckResultData(

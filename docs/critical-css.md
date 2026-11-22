@@ -209,6 +209,8 @@ The Node binary still comes from config and can be overridden with `CAPELL_FRONT
 
 `capell-frontend-optimizer.playwright.capture_concurrency` controls the maximum number of targets captured at once within each generation process. Set `CAPELL_FRONTEND_OPTIMIZER_CAPTURE_CONCURRENCY=1` for serial captures; the default remains `4`. The value must be an integer of at least `1`, and each process is also bounded by its target count. This setting does not limit the number of queue workers. Lower concurrency may require a larger generation timeout for broad coverage.
 
+`capell-frontend-optimizer.playwright.navigation_timeout` (default `60` seconds) bounds one page navigation, above Playwright's 30-second default so a contended host does not fail a capture. A navigation that times out is retried, up to three attempts with 2- and 4-second pauses, as are `429` and `5xx` responses. The process timeout always leaves room for one navigation to use every attempt.
+
 When a staging origin is protected by Site Lockdown's HTTP Basic mode, enable the opt-in credentials only for the staging warm command:
 
 ```dotenv

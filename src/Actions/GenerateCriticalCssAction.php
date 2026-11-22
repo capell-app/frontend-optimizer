@@ -6,9 +6,12 @@ namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
+use Capell\FrontendOptimizer\Exceptions\CriticalCssGeneratorBusyException;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CriticalCssSettings;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use LogicException;
 use Lorisleiva\Actions\Concerns\AsFake;
@@ -21,24 +24,49 @@ class GenerateCriticalCssAction
     use AsFake;
     use AsObject;
 
+    /** One browser at a time across every worker and command sharing this cache. */
+    public const string GENERATOR_SLOT_LOCK = 'capell-frontend-optimizer:critical-css:generator';
+
     public function __construct(
         private readonly CriticalCssGenerator $generator,
     ) {}
 
-    public function handle(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile, bool $force = false): string
+    /**
+     * @param  bool  $waitForGenerator  Wait for another running browser to finish; when false a busy generator
+     *                                  or held artifact throws CriticalCssGeneratorBusyException before any state changes.
+     */
+    public function handle(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile, bool $force = false, bool $waitForGenerator = true): string
     {
         if (! app()->runningInConsole()) {
             throw new LogicException('Critical CSS generation requires a console command or queue worker.');
         }
 
-        $configuredTimeout = config('capell-frontend-optimizer.playwright.timeout', 120);
-        $lockSeconds = max(
-            30,
-            (is_int($configuredTimeout) ? $configuredTimeout : 120) + 30,
-        );
+        // Outlasts the browser process, whose timeout comes from the same saved settings and
+        // target count and covers every navigation retry, so a slow capture keeps the generator
+        // to itself until it ends.
+        $slotSeconds = resolve(CriticalCssSettings::class)->generationRunSeconds(count($artifact->coverageUrls()))
+            + CriticalCssSettings::GENERATION_LOCK_MARGIN_SECONDS;
+        // Another holder's run may be longer than this one's, so a waiting command waits for
+        // the longest slot any run can hold. The artifact lock covers that wait, the run and a
+        // margin, so it never expires before the generator slot it guards.
+        $longestSlotSeconds = CriticalCssSettings::MAX_GENERATION_RUN_SECONDS + CriticalCssSettings::GENERATION_LOCK_MARGIN_SECONDS;
+        $waitSeconds = $waitForGenerator ? $longestSlotSeconds : 0;
+        $lockSeconds = $waitSeconds + $slotSeconds + CriticalCssSettings::GENERATION_LOCK_MARGIN_SECONDS;
+        $lock = Cache::lock('capell-frontend-optimizer:critical-css:' . $artifact->hash, $lockSeconds);
 
-        $criticalCssPath = Cache::lock('capell-frontend-optimizer:critical-css:' . $artifact->hash, $lockSeconds)
-            ->block($lockSeconds, fn (): string => $this->generateWithLock($artifact, $profile, $force));
+        if ($waitForGenerator) {
+            $criticalCssPath = $lock->block($lockSeconds, fn (): string => $this->generateWithLock($artifact, $profile, $force, $waitSeconds, $slotSeconds));
+        } else {
+            // A queued job never waits inside its own timeout: a held artifact means a command
+            // or another worker is on it, so the job defers instead of spending an attempt.
+            throw_unless($lock->get(), CriticalCssGeneratorBusyException::class, 'Another critical CSS generator holds this artifact.');
+
+            try {
+                $criticalCssPath = $this->generateWithLock($artifact, $profile, $force, $waitSeconds, $slotSeconds);
+            } finally {
+                $lock->release();
+            }
+        }
 
         if (! is_string($criticalCssPath)) {
             throw new RuntimeException('Critical CSS generation did not return an artifact path.');
@@ -47,7 +75,7 @@ class GenerateCriticalCssAction
         return $criticalCssPath;
     }
 
-    private function generateWithLock(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile, bool $force): string
+    private function generateWithLock(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile, bool $force, int $waitSeconds, int $slotSeconds): string
     {
         $artifact->refresh();
 
@@ -65,6 +93,25 @@ class GenerateCriticalCssAction
             return $criticalCssPath;
         }
 
+        $slot = Cache::lock(self::GENERATOR_SLOT_LOCK, $slotSeconds);
+
+        try {
+            $acquired = $waitSeconds > 0 ? $slot->block($waitSeconds) : $slot->get();
+        } catch (LockTimeoutException) {
+            $acquired = false;
+        }
+
+        throw_unless($acquired, CriticalCssGeneratorBusyException::class, 'Another critical CSS generator is running.');
+
+        try {
+            return $this->generateInSlot($artifact, $profile);
+        } finally {
+            $slot->release();
+        }
+    }
+
+    private function generateInSlot(FrontendCriticalCssArtifact $artifact, FrontendRenderProfile $profile): string
+    {
         $artifact->forceFill(['status' => OptimizationStatus::Running->value])->save();
         $artifact->renderProfiles()->update(['status' => OptimizationStatus::Running->value]);
 

@@ -122,7 +122,7 @@ it('defers beyond the retry limit with fresh delayed jobs and generates once aft
         $this->travel(15)->seconds();
     }
 
-    $logger->shouldHaveReceived('info')->with('Deferred critical CSS generation while queued generation is paused.', [
+    $logger->shouldHaveReceived('info')->with('Deferred critical CSS generation while generation is paused or another generator is running.', [
         'critical_css_artifact_id' => $artifact->id,
         'render_profile_id' => $profile->id,
         'delay_seconds' => 15,
@@ -242,4 +242,32 @@ it('does not abort when the artifact is pruned between claiming it and reloading
 
     expect(ClaimCriticalCssGenerationAction::run($artifact, $profile))->toBeFalse()
         ->and(FrontendCriticalCssArtifact::query()->whereKey($artifact->id)->exists())->toBeFalse();
+});
+
+it('waits without spending an attempt while another generator holds the browser, then generates', function (): void {
+    // A warm and a queued job capturing at once on a two-CPU host each pushed the other's
+    // navigation past its timeout, and the exhausted job failed the release's failed-jobs gate.
+    [$artifact, $profile] = pausedCriticalCssPlan();
+    $generator = app(PausedCriticalCssTestGenerator::class);
+    $browser = Cache::lock(GenerateCriticalCssAction::GENERATOR_SLOT_LOCK, 600);
+    expect($browser->get())->toBeTrue();
+
+    $job = processPausedCriticalCssJob();
+
+    expect($generator->calls)->toBe(0)
+        ->and($job->hasFailed())->toBeFalse()
+        ->and(DB::table('critical_css_pause_jobs')->count())->toBe(1)
+        ->and(DB::table('critical_css_pause_jobs')->value('attempts'))->toBe(0)
+        ->and($artifact->refresh()->generation_attempts)->toBe(1)
+        ->and($artifact->status)->toBe(OptimizationStatus::Queued->value)
+        ->and($profile->runs()->count())->toBe(0);
+
+    $browser->release();
+    $this->travel(15)->seconds();
+    processPausedCriticalCssJob();
+
+    expect($generator->calls)->toBe(1)
+        ->and(DB::table('critical_css_pause_jobs')->count())->toBe(0)
+        ->and($artifact->refresh()->status)->toBe(OptimizationStatus::Generated->value)
+        ->and(Cache::lock(GenerateCriticalCssAction::GENERATOR_SLOT_LOCK)->get())->toBeTrue();
 });

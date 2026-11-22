@@ -15,11 +15,22 @@
 // After the document arrives, the page requests two module chunks that the
 // slow origin only answers once the capture has finished, as observed in
 // production. CAPELL_ROUTE_TEARDOWN_STATUS sets the document's status.
+// CAPELL_ROUTE_TEARDOWN_GOTO_TIMEOUTS makes that many navigations fail first
+// with Playwright's TimeoutError, as an overloaded origin does.
+// CAPELL_ROUTE_TEARDOWN_GOTO_MILLISECONDS models a navigation that takes that
+// long to deliver its document: it times out, without sleeping, only when the
+// timeout it was given (Playwright's default is 30 seconds) is shorter.
 import { writeFile } from 'node:fs/promises'
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
 
 const documentStatus = Number(process.env.CAPELL_ROUTE_TEARDOWN_STATUS ?? 200)
-const observations = { routes: [] }
+const observations = { navigations: [], routes: [] }
+const gotoMilliseconds = Number(
+    process.env.CAPELL_ROUTE_TEARDOWN_GOTO_MILLISECONDS ?? 0,
+)
+let remainingGotoTimeouts = Number(
+    process.env.CAPELL_ROUTE_TEARDOWN_GOTO_TIMEOUTS ?? 0,
+)
 // The public origin the stubbed page loads its chunks from; a worktree serves
 // it on its own port while the private loopback origin uses the default one.
 const publicOrigin =
@@ -211,7 +222,22 @@ const createPage = () => {
                 return [{ css: '.hero { display: grid; }', order: 0 }]
             }
         },
-        async goto(url) {
+        async goto(url, options = {}) {
+            observations.navigations.push({ timeout: options.timeout })
+
+            if (
+                remainingGotoTimeouts > 0 ||
+                gotoMilliseconds > (options.timeout ?? 30_000)
+            ) {
+                remainingGotoTimeouts = Math.max(0, remainingGotoTimeouts - 1)
+                const timeout = new Error(
+                    `page.goto: Timeout ${options.timeout ?? 30000}ms exceeded.`,
+                )
+                timeout.name = 'TimeoutError'
+
+                throw timeout
+            }
+
             currentUrl = url
             const document = createRoute(url, {
                 isNavigation: true,

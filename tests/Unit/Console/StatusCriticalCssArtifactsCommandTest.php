@@ -11,6 +11,7 @@ use Capell\Core\Models\PageUrl;
 use Capell\Core\Models\Site;
 use Capell\Core\Models\SiteDomain;
 use Capell\Core\Models\Translation;
+use Capell\FrontendOptimizer\Actions\PauseCriticalCssGenerationAction;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssUrlStatusesAction;
 use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
@@ -21,12 +22,14 @@ use Capell\FrontendOptimizer\Manifest\FrontendOptimizerRecoveryScheduleContribut
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\AwaitingFirstRenderRequestLog;
+use Capell\FrontendOptimizer\Support\CriticalCssGenerationPause;
 use Capell\FrontendOptimizer\Support\CriticalCssGeneratorRuntime;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\RetiredBuildAssetDetector;
 use Capell\FrontendOptimizer\Tests\Fixtures\AwaitingRouteShapes;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
@@ -1157,4 +1160,64 @@ it('does not let a creation time in the future extend the generation window', fu
         ->expectsOutputToContain('"state": "missing"')
         ->expectsOutputToContain('"status": "failed"')
         ->assertFailed();
+});
+
+it('reports undelivered artifacts as paused, not failed, and repairs nothing while a deploy pauses generation', function (): void {
+    Bus::fake();
+    Http::fake();
+    $artifact = createFrontendOptimizerStatusArtifact('https://example.test/paused', OptimizationStatus::Failed->value, attempts: 1);
+    $artifact->forceFill(['next_generation_attempt_at' => now()->subMinute()])->save();
+    ageFrontendOptimizerStatusArtifact($artifact);
+    PauseCriticalCssGenerationAction::run(600, 'deploy-one');
+
+    $this->artisan(frontendOptimizerRecoveryManifestCommand() . ' --json')
+        ->expectsOutputToContain('"state": "generation_paused"')
+        ->expectsOutputToContain('"status": "passed"')
+        ->expectsOutputToContain('"requeued": 0')
+        ->assertSuccessful();
+
+    expect($artifact->fresh()?->generation_attempts)->toBe(1);
+    Bus::assertNotDispatched(GenerateCriticalCssJob::class);
+    Http::assertNothingSent();
+
+    Cache::forget(CriticalCssGenerationPause::CACHE_KEY);
+
+    $this->artisan(frontendOptimizerRecoveryManifestCommand() . ' --json')
+        ->expectsOutputToContain('"status": "failed"')
+        ->expectsOutputToContain('"requeued": 1')
+        ->assertExitCode(1);
+});
+
+it('still fails a retry-exhausted artifact while generation is paused', function (): void {
+    Bus::fake();
+    $artifact = createFrontendOptimizerStatusArtifact('https://example.test/exhausted', OptimizationStatus::Failed->value, attempts: 8);
+    ageFrontendOptimizerStatusArtifact($artifact);
+    PauseCriticalCssGenerationAction::run(600, 'deploy-one');
+
+    $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+        ->expectsOutputToContain('"status": "failed"')
+        ->assertFailed();
+});
+
+it('reports an awaiting first render url as paused instead of overdue while generation is paused', function (): void {
+    $this->freezeTime();
+    File::ensureDirectoryExists(public_path('build/assets'));
+    File::put(public_path('build/assets/frontend-present-paused.css'), '.live{}');
+
+    try {
+        $url = 'https://example.test/awaiting-paused';
+        awaitingRouteShapes()->declare($url);
+        $artifact = createFrontendOptimizerStatusArtifact($url, OptimizationStatus::Failed->value, attempts: 8, hashSuffix: 'retired');
+        retireFrontendOptimizerStatusArtifact($artifact, 'frontend-retired-paused.css');
+        config()->set('capell-frontend-optimizer.awaiting_first_render.grace_minutes', 60);
+        $this->travel(61)->minutes();
+        PauseCriticalCssGenerationAction::run(600, 'deploy-one');
+
+        $this->artisan('capell:frontend-optimizer:status', ['--probe-storage' => true, '--json' => true])
+            ->expectsOutputToContain('"state": "generation_paused"')
+            ->expectsOutputToContain('"status": "passed"')
+            ->assertSuccessful();
+    } finally {
+        File::delete(public_path('build/assets/frontend-present-paused.css'));
+    }
 });

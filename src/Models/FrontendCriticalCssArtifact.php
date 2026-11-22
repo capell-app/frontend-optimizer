@@ -61,4 +61,20 @@ final class FrontendCriticalCssArtifact extends Model
     {
         return $this->hasMany(FrontendRenderProfile::class, 'critical_css_artifact_id');
     }
+
+    /**
+     * The page URLs one generation captures.
+     *
+     * @return list<string>
+     */
+    public function coverageUrls(): array
+    {
+        $urls = $this->signature['urls'] ?? [];
+
+        if (! is_array($urls)) {
+            return [];
+        }
+
+        return array_values(array_filter($urls, static fn (mixed $url): bool => is_string($url) && $url !== ''));
+    }
 }

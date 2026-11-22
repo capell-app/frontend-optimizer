@@ -63,6 +63,14 @@ const waitStrategy = ['load', 'domcontentloaded', 'networkidle'].includes(
 )
     ? renderOptions.wait_strategy
     : 'domcontentloaded'
+// A contended host (warm, queue and capture sharing two CPUs) can take longer
+// than Playwright's 30 second default to deliver a document, so navigation
+// gets its own longer budget and a timed-out navigation is retried.
+const navigationTimeoutMilliseconds =
+    Number.isInteger(renderOptions.navigation_timeout_seconds) &&
+    renderOptions.navigation_timeout_seconds > 0
+        ? renderOptions.navigation_timeout_seconds * 1000
+        : 60_000
 const foldMultiplier =
     typeof renderOptions.fold_multiplier === 'number' &&
     renderOptions.fold_multiplier > 0
@@ -150,9 +158,24 @@ const navigate = async (page, targetUrl) => {
     const maximumAttempts = 3
 
     for (let attempt = 1; attempt <= maximumAttempts; attempt += 1) {
-        const response = await page.goto(targetUrl.toString(), {
-            waitUntil: waitStrategy,
-        })
+        let response
+
+        try {
+            response = await page.goto(targetUrl.toString(), {
+                timeout: navigationTimeoutMilliseconds,
+                waitUntil: waitStrategy,
+            })
+        } catch (error) {
+            // Only a navigation timeout is transient; anything else (a closed
+            // browser, a refused route) is reported as it is.
+            if (error?.name !== 'TimeoutError' || attempt === maximumAttempts) {
+                throw error
+            }
+
+            await wait(attempt * 2000)
+
+            continue
+        }
 
         const status = response?.status()
         const isRetryableResponse =

@@ -118,6 +118,7 @@ it('writes a playwright payload with only critical-eligible stylesheet paths', f
     expect($payload['render_options'])->toMatchArray([
         'extra_fold_pixels' => 0,
         'fold_multiplier' => 1.0,
+        'navigation_timeout_seconds' => 60,
         'wait_strategy' => 'domcontentloaded',
     ]);
     expect($payload['max_inline_css_bytes'])->toBe(100000);
@@ -249,6 +250,7 @@ it('rejects an unregistered critical CSS generation target before launching a br
     File::put($scriptPath, 'import { writeFileSync } from "node:fs"; writeFileSync(' . json_encode($sentinel, JSON_THROW_ON_ERROR) . ', "started");');
     config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
+
     $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
         scope: OptimizationScope::Layout,
         context: ['layout' => 'landing'],
@@ -464,10 +466,12 @@ it('terminates a browser capture that exceeds its process timeout', function ():
     config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
     config()->set('capell-frontend-optimizer.playwright.node_binary', frontendOptimizerSupportNodeBinary());
     config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
+
     app()->bind(FrontendOptimizerSettings::class, static function (): never {
         throw new RuntimeException('Settings unavailable for timeout fixture.');
     });
     config()->set('capell-frontend-optimizer.playwright.timeout', 1);
+    config()->set('capell-frontend-optimizer.playwright.navigation_timeout', 1);
     SiteDomain::factory()->create(['domain' => '127.0.0.1', 'scheme' => 'http']);
     $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
         scope: OptimizationScope::Layout,

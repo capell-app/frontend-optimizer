@@ -42,6 +42,7 @@ use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
 use Capell\FrontendOptimizer\Support\RetiredBuildAssetDetector;
 use Capell\FrontendOptimizer\View\Components\OptimizedAssets;
 use Filament\Facades\Filament;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Override;
@@ -100,6 +101,28 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
         $this->registerSettings();
         $this->registerAdminSurface();
         $this->registerCacheInvalidationDependencies();
+        $this->registerOptimizerSchedule();
+    }
+
+    /**
+     * The retention prune and the critical CSS recovery run declared in capell.json.
+     */
+    private function registerOptimizerSchedule(): void
+    {
+        $this->registerSchedule(static function (Schedule $schedule): void {
+            $schedule->command(PruneRenderProfilesCommand::class)
+                ->daily()
+                ->withoutOverlapping()
+                ->onOneServer();
+
+            // Repair probes storage, so it runs only where real visitors depend on critical CSS.
+            $schedule->command(StatusCriticalCssArtifactsCommand::class, ['--repair', '--probe-storage'])
+                ->everyThirtyMinutes()
+                ->environments(['production'])
+                // A crashed run releases its lock before the next run, rather than after the default day.
+                ->withoutOverlapping(25)
+                ->onOneServer();
+        });
     }
 
     private function registerSettings(): void

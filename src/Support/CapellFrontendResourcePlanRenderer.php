@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Support;
 
+use Capell\Core\Data\Rendering\FrontendResourceContextData;
+use Capell\Core\Enums\Rendering\FrontendResourceKind;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\Frontend\Data\Assets\FrontendResourcePlanData;
 use Capell\Frontend\Data\Assets\RenderedFrontendResourcesData;
 use Capell\Frontend\Data\Assets\ResolvedFrontendResourceData;
-use Capell\Frontend\Data\FrontendResourceContextData;
-use Capell\Frontend\Enums\FrontendResourceKind;
 use Capell\Frontend\Support\Assets\DefaultFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Actions\PrepareRenderProfileAction;
 use Capell\FrontendOptimizer\Actions\RenderProfileAssetsAction;

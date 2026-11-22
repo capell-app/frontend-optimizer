@@ -14,6 +14,8 @@ final class CaptureCriticalCssPageTypeOptOut
 {
     public function handle(FrontendContextResolved $event): void
     {
+        // Kept on the cached check, not Core package admission: this runs on every public
+        // request, and a locked lifecycle read per page view would cost every visitor.
         if (! CapellCore::isPackageEnabled(FrontendOptimizerServiceProvider::$packageName)) {
             return;
         }

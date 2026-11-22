@@ -70,6 +70,12 @@ final class AwaitingFirstRenderGrace
             return now();
         }
 
+        // The Redis store, which Valkey uses, keeps numbers unserialised and
+        // returns them as numeric strings.
+        if (is_string($seen) && ctype_digit($seen)) {
+            $seen = (int) $seen;
+        }
+
         return is_int($seen) ? CarbonImmutable::createFromTimestamp($seen) : now();
     }
 

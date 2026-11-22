@@ -8,10 +8,13 @@ use Capell\FrontendOptimizer\Actions\InvalidateGeneratedCriticalCssCacheAction;
 use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
+use Capell\FrontendOptimizer\Exceptions\CriticalCssGeneratorBusyException;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
+use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Illuminate\Contracts\Queue\Job as JobContract;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Cache;
@@ -36,7 +39,9 @@ it('rejects direct generation in web requests before acquiring a lock or changin
     $consoleState->setValue(app(), false);
 
     try {
-        expect(fn (): string => (new GenerateCriticalCssAction($generator))->handle($artifact, $profile, force: $force))
+        $action = new GenerateCriticalCssAction($generator);
+
+        expect(fn (): string => $action->handle($artifact, $profile, force: $force))
             ->toThrow(LogicException::class, 'Critical CSS generation requires a console command or queue worker.');
 
         expect($artifact->refresh()->status)->toBe(OptimizationStatus::Pending->value)
@@ -365,25 +370,38 @@ it('serializes critical css jobs by artifact', function (): void {
         ->and($middleware[0])->toBeInstanceOf(WithoutOverlapping::class);
 });
 
-it('bounds an abandoned generation lock to the configured browser timeout', function (mixed $timeout, int $expiry): void {
-    config()->set('capell-frontend-optimizer.playwright.timeout', $timeout);
+it('holds the browser and the artifact for as long as the saved timeout and every capture wave may run', function (int $savedTimeout, int $navigationTimeout, int $targets, int $expiry): void {
+    // The lock once read only the config timeout and one navigation's retries, so a run with a
+    // longer saved timeout or several capture waves outlived it and a second browser started.
+    $settings = new ReflectionClass(FrontendOptimizerSettings::class)->newInstanceWithoutConstructor();
+    $settings->playwright_timeout = $savedTimeout;
+    app()->instance(FrontendOptimizerSettings::class, $settings);
+    config()->set('capell-frontend-optimizer.playwright.timeout', 15);
+    config()->set('capell-frontend-optimizer.playwright.navigation_timeout', $navigationTimeout);
+    config()->set('capell-frontend-optimizer.playwright.capture_concurrency', 4);
+
     $artifact = criticalCssArtifact('bounded-lock');
+    $artifact->forceFill(['signature' => [...$artifact->signature, 'urls' => array_map(
+        static fn (int $page): string => 'https://example.test/page-' . $page,
+        range(1, $targets),
+    )]])->save();
     $profile = FrontendRenderProfile::query()->create([
         'critical_css_artifact_id' => $artifact->getKey(), 'hash' => 'bounded-lock',
         'scope' => OptimizationScope::Layout->value, 'signature' => ['assets' => []], 'status' => OptimizationStatus::Pending->value,
     ]);
-    $generator = new class($expiry) implements CriticalCssGenerator
+    $generator = new readonly class($expiry) implements CriticalCssGenerator
     {
-        public function __construct(private readonly int $expiry) {}
+        public function __construct(private int $expiry) {}
 
         #[Override]
         public function generate(FrontendCriticalCssArtifact $artifact): string
         {
-            $lockName = 'capell-frontend-optimizer:critical-css:' . $artifact->hash;
+            $artifactLock = 'capell-frontend-optimizer:critical-css:' . $artifact->hash;
             Date::setTestNow(Date::now()->addSeconds($this->expiry - 1));
-            expect(Cache::lock($lockName)->get())->toBeFalse();
+            expect(Cache::lock(GenerateCriticalCssAction::GENERATOR_SLOT_LOCK)->get())->toBeFalse()
+                ->and(Cache::lock($artifactLock)->get())->toBeFalse();
             Date::setTestNow(Date::now()->addSecond());
-            $successor = Cache::lock($lockName);
+            $successor = Cache::lock(GenerateCriticalCssAction::GENERATOR_SLOT_LOCK);
             expect($successor->get())->toBeTrue();
             $successor->release();
             putActionCriticalCssFixture('capell/frontend-optimizer/critical-css/bounded-lock.css');
@@ -392,16 +410,69 @@ it('bounds an abandoned generation lock to the configured browser timeout', func
         }
     };
     try {
-        $path = (new GenerateCriticalCssAction($generator))->handle($artifact, $profile);
+        $path = new GenerateCriticalCssAction($generator)->handle($artifact, $profile);
         expect($path)->toBe('capell/frontend-optimizer/critical-css/bounded-lock.css')
             ->and($artifact->refresh()->status)->toBe(OptimizationStatus::Generated->value);
     } finally {
         $this->travelBack();
     }
 })->with([
-    'browser timeout' => [15, 45], 'minimum lease' => [-100, 30],
-    'invalid setting' => ['15', 150], 'default timeout' => [120, 150],
+    // The saved setting, not the config default, sets the browser timeout.
+    'saved browser timeout' => [400, 1, 1, 430],
+    // Three 60 second navigations and their 6 seconds of backoff outlast the 120 second browser timeout.
+    'navigation retries' => [120, 60, 1, 216],
+    // Eight targets at four captures a time are two waves, each able to use the whole budget.
+    'capture waves' => [120, 60, 8, 402],
+    'ten seconds a target' => [120, 1, 20, 230],
+    // Five waves would need 930 seconds; the run stops inside the queued job's timeout instead.
+    'capped inside the job timeout' => [120, 60, 20, 570],
 ]);
+
+it('keeps the longest generation run and its lock inside the queued job timeout', function (): void {
+    // A run longer than the job's timeout is killed by the worker mid-capture: the job lands in
+    // failed_jobs and its finally blocks never release the generator slot.
+    expect(CriticalCssSettings::MAX_GENERATION_RUN_SECONDS + CriticalCssSettings::GENERATION_LOCK_MARGIN_SECONDS)
+        ->toBeLessThan(new GenerateCriticalCssJob(1, 1)->timeout);
+});
+
+it('defers a queued job when another generator holds its artifact instead of waiting inside its timeout', function (): void {
+    $artifact = criticalCssArtifact('held-artifact');
+    $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(), 'hash' => 'held-artifact',
+        'scope' => OptimizationScope::Layout->value, 'signature' => ['assets' => []], 'status' => OptimizationStatus::Pending->value,
+    ]);
+    $generator = Mockery::mock(CriticalCssGenerator::class);
+    $generator->shouldReceive('generate')->never();
+    $holder = Cache::lock('capell-frontend-optimizer:critical-css:' . $artifact->hash, 600);
+    expect($holder->get())->toBeTrue();
+
+    expect(fn (): string => new GenerateCriticalCssAction($generator)->handle($artifact, $profile, waitForGenerator: false))
+        ->toThrow(CriticalCssGeneratorBusyException::class);
+
+    expect($artifact->refresh()->status)->toBe(OptimizationStatus::Pending->value)
+        ->and(Cache::lock(GenerateCriticalCssAction::GENERATOR_SLOT_LOCK)->get())->toBeTrue();
+    $holder->release();
+});
+
+it('refuses a busy browser before touching the artifact when asked not to wait', function (): void {
+    $artifact = criticalCssArtifact('busy-browser');
+    $profile = FrontendRenderProfile::query()->create([
+        'critical_css_artifact_id' => $artifact->getKey(), 'hash' => 'busy-browser',
+        'scope' => OptimizationScope::Layout->value, 'signature' => ['assets' => []], 'status' => OptimizationStatus::Pending->value,
+    ]);
+    $generator = Mockery::mock(CriticalCssGenerator::class);
+    $generator->shouldReceive('generate')->never();
+    $browser = Cache::lock(GenerateCriticalCssAction::GENERATOR_SLOT_LOCK, 600);
+    expect($browser->get())->toBeTrue();
+
+    expect(fn (): string => new GenerateCriticalCssAction($generator)->handle($artifact, $profile, waitForGenerator: false))
+        ->toThrow(CriticalCssGeneratorBusyException::class);
+
+    expect($artifact->refresh()->status)->toBe(OptimizationStatus::Pending->value)
+        ->and($profile->runs()->count())->toBe(0)
+        ->and(Cache::lock('capell-frontend-optimizer:critical-css:' . $artifact->hash)->get())->toBeTrue();
+    $browser->release();
+});
 
 it('redacts provider failures before encrypted persistence and queue serialization', function (): void {
     $artifact = criticalCssArtifact('profile-redacted-failure');

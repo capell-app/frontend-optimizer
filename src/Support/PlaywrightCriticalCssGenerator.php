@@ -37,7 +37,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
     public function generate(FrontendCriticalCssArtifact $artifact): string
     {
         $captureConcurrency = $this->criticalCssSettings->captureConcurrency();
-        $targets = collect($this->coverageUrls($artifact))
+        $targets = collect($artifact->coverageUrls())
             ->map(fn (string $url): array => $this->resolveSafeTarget($url))
             ->values()
             ->all();
@@ -61,6 +61,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             'render_options' => [
                 'extra_fold_pixels' => $this->criticalCssSettings->extraFoldPixels(),
                 'fold_multiplier' => $this->criticalCssSettings->foldMultiplier(),
+                'navigation_timeout_seconds' => $this->criticalCssSettings->playwrightNavigationTimeout(),
                 'wait_strategy' => $this->criticalCssSettings->playwrightWaitStrategy(),
             ],
             'targets' => $targets,
@@ -80,10 +81,9 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             ],
             env: $this->playwrightEnvironment(),
         );
-        $process->setTimeout((float) max(
-            $this->criticalCssSettings->playwrightTimeout(),
-            count($targets) * 10,
-        ));
+        // Room for every capture wave to use each navigation attempt and its backoff, so
+        // the generator's own retry runs before the process is killed.
+        $process->setTimeout((float) $this->criticalCssSettings->generationRunSeconds(count($targets)));
         $process->run();
 
         if (! $process->isSuccessful()) {
@@ -102,7 +102,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         throw_unless($localDisk->exists($criticalCssPath), RuntimeException::class, 'Playwright critical CSS generation did not create an output file.');
         throw_if(trim((string) $localDisk->get($criticalCssPath)) === '', RuntimeException::class, 'Playwright critical CSS generation created an empty output file.');
         throw_unless(
-            app(CriticalCssArtifactValidator::class)->validates($criticalCssPath, $this->eligibleStylesheetPaths($artifact)),
+            resolve(CriticalCssArtifactValidator::class)->validates($criticalCssPath, $this->eligibleStylesheetPaths($artifact)),
             RuntimeException::class,
             'Playwright critical CSS generation created an invalid capture artifact.',
         );
@@ -378,18 +378,6 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             ->filter(static fn (string $path): bool => $path !== '')
             ->values()
             ->all();
-    }
-
-    /** @return array<int, string> */
-    private function coverageUrls(FrontendCriticalCssArtifact $artifact): array
-    {
-        $urls = $artifact->signature['urls'] ?? [];
-
-        if (! is_array($urls)) {
-            return [];
-        }
-
-        return array_values(array_filter($urls, static fn (mixed $url): bool => is_string($url) && $url !== ''));
     }
 
     /** @param array<string, mixed> $asset */

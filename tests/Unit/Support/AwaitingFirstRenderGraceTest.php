@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use Capell\FrontendOptimizer\Support\AwaitingFirstRenderGrace;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 
@@ -49,4 +52,29 @@ it('starts the grace window at the first sighting without a releases layout', fu
     $this->travel(61)->minutes();
 
     expect($grace->withinGrace('https://example.test/b'))->toBeFalse();
+});
+
+it('ends the grace window when the cache returns the first sighting as a numeric string', function (): void {
+    $this->freezeTime();
+    config()->set('capell-frontend-optimizer.awaiting_first_render.grace_minutes', 60);
+    // The Redis store (and Valkey) returns stored integers as numeric strings.
+    Cache::extend('numeric-strings', fn ($app): Repository => Cache::repository(new class extends ArrayStore
+    {
+        #[Override]
+        public function get($key): mixed
+        {
+            $value = parent::get($key);
+
+            return is_int($value) ? (string) $value : $value;
+        }
+    }));
+    config()->set('cache.stores.numeric-strings', ['driver' => 'numeric-strings']);
+    config()->set('cache.default', 'numeric-strings');
+    $grace = new AwaitingFirstRenderGrace;
+
+    expect($grace->withinGrace('https://example.test/c'))->toBeTrue();
+
+    $this->travel(61)->minutes();
+
+    expect($grace->withinGrace('https://example.test/c'))->toBeFalse();
 });

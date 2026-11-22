@@ -1,7 +1,8 @@
 {
     "package": "frontend-optimizer",
     "composerName": "capell-app/frontend-optimizer",
-    "generatedFor": "deployment-screenshot-runner",
+    "generatedFor": "shared-capell-screenshot-runner",
+    "provenancePolicy": "runner-only-v1",
     "requiresInstalledPackage": true,
     "auditStatus": "authentic-installed-app-captured",
     "auditReason": "Required Marketplace evidence is captured from Frontend Optimiser's real Critical CSS extender on the installed Page edit form.",

@@ -3,10 +3,10 @@
 declare(strict_types=1);
 
 use Capell\Core\Data\Diagnostics\DoctorCheckResultData;
+use Capell\Core\Data\Rendering\FrontendResourceContextData;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\Frontend\Data\Assets\FrontendResourcePlanData;
 use Capell\Frontend\Data\Assets\RenderedFrontendResourcesData;
-use Capell\Frontend\Data\FrontendResourceContextData;
 use Capell\Frontend\Support\Assets\DefaultFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Contracts\OptimizingFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck;

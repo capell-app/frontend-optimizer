@@ -30,7 +30,11 @@ const defaultTarget = {
     url: 'https://public.example.test/landing',
 }
 
-const runGenerator = async (documentStatus, target = defaultTarget) => {
+const runGenerator = async (
+    documentStatus,
+    target = defaultTarget,
+    { gotoTimeouts = 0, navigationMilliseconds = 0, renderOptions = {} } = {},
+) => {
     const temporaryDirectory = await mkdtemp(
         path.join(os.tmpdir(), 'capell-critical-css-teardown-'),
     )
@@ -42,6 +46,7 @@ const runGenerator = async (documentStatus, target = defaultTarget) => {
         payloadPath,
         JSON.stringify({
             eligible_stylesheet_paths: ['/build/hero.css'],
+            render_options: renderOptions,
             targets: [target],
         }),
     )
@@ -54,6 +59,10 @@ const runGenerator = async (documentStatus, target = defaultTarget) => {
                 ...process.env,
                 CAPELL_CAPTURE_OBSERVATION_PATH: observationPath,
                 CAPELL_ROUTE_TEARDOWN_STATUS: String(documentStatus),
+                CAPELL_ROUTE_TEARDOWN_GOTO_TIMEOUTS: String(gotoTimeouts),
+                CAPELL_ROUTE_TEARDOWN_GOTO_MILLISECONDS: String(
+                    navigationMilliseconds,
+                ),
                 CAPELL_ROUTE_TEARDOWN_PUBLIC_ORIGIN: new URL(target.url).origin,
             },
         },
@@ -155,3 +164,64 @@ test('keeps a non-default public port in the Host header and rewrites subresourc
         await run.cleanUp()
     }
 })
+
+test('retries a navigation that timed out on a contended host and still captures', async () => {
+    const run = await runGenerator(200, defaultTarget, { gotoTimeouts: 2 })
+
+    try {
+        assert.equal(run.code, 0, run.stderr)
+        assert.match(await run.readOutput(), /\.hero \{ display: grid; \}/)
+
+        const { navigations } = await run.readObservations()
+
+        assert.ok(navigations.length >= 3)
+
+        for (const navigation of navigations) {
+            assert.ok(
+                navigation.timeout > 30_000,
+                `navigation used a ${navigation.timeout}ms timeout`,
+            )
+        }
+    } finally {
+        await run.cleanUp()
+    }
+})
+
+test('reports a navigation that keeps timing out instead of retrying forever', async () => {
+    const run = await runGenerator(200, defaultTarget, { gotoTimeouts: 3 })
+
+    try {
+        assert.notEqual(run.code, 0)
+        assert.match(run.stderr, /Timeout \d+ms exceeded/)
+        assert.equal((await run.readObservations()).navigations.length, 3)
+    } finally {
+        await run.cleanUp()
+    }
+})
+
+// A navigation that takes longer than Playwright's 30 second default, as on a
+// loaded 2-CPU host, must be waited for inside the configured navigation
+// budget rather than failed at the fixed default. The stub models the duration
+// without sleeping: it times out only when the timeout it was given is shorter.
+for (const { budgetSeconds, navigationMilliseconds } of [
+    { budgetSeconds: 60, navigationMilliseconds: 45_000 },
+    { budgetSeconds: 90, navigationMilliseconds: 75_000 },
+]) {
+    test(`waits for a ${navigationMilliseconds}ms navigation inside its ${budgetSeconds}s budget instead of failing at 30s`, async () => {
+        const run = await runGenerator(200, defaultTarget, {
+            navigationMilliseconds,
+            renderOptions: { navigation_timeout_seconds: budgetSeconds },
+        })
+
+        try {
+            assert.equal(run.code, 0, run.stderr)
+            assert.match(await run.readOutput(), /\.hero \{ display: grid; \}/)
+
+            const { navigations } = await run.readObservations()
+
+            assert.deepEqual(navigations, [{ timeout: budgetSeconds * 1000 }])
+        } finally {
+            await run.cleanUp()
+        }
+    })
+}

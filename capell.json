@@ -89,7 +89,7 @@
             "type": "scheduled-job",
             "class": "Capell\\FrontendOptimizer\\Manifest\\FrontendOptimizerRecoveryScheduleContribution",
             "command": "capell:frontend-optimizer:status --repair --probe-storage",
-            "frequency": "everyFiveMinutes"
+            "frequency": "everyThirtyMinutes"
         },
         {
             "type": "setting",

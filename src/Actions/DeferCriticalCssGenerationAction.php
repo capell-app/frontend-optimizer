@@ -44,7 +44,7 @@ final class DeferCriticalCssGenerationAction
             ->where('status', OptimizationStatus::Queued->value)
             ->update(['updated_at' => now()]);
 
-        Log::info('Deferred critical CSS generation while queued generation is paused.', [
+        Log::info('Deferred critical CSS generation while generation is paused or another generator is running.', [
             'critical_css_artifact_id' => $artifact->id,
             'render_profile_id' => $job->renderProfileId,
             'delay_seconds' => $delay,

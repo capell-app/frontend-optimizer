@@ -9,6 +9,7 @@ use Capell\FrontendOptimizer\Actions\GenerateCriticalCssAction;
 use Capell\FrontendOptimizer\Actions\ReclassifySupersededCriticalCssGenerationAction;
 use Capell\FrontendOptimizer\Actions\RecordCriticalCssGenerationFailureAction;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactStateAction;
+use Capell\FrontendOptimizer\Exceptions\CriticalCssGeneratorBusyException;
 use Capell\FrontendOptimizer\Exceptions\UnreachableCriticalCssTargetException;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
@@ -99,7 +100,12 @@ class GenerateCriticalCssJob implements ShouldQueue
         }
 
         try {
-            $action->handle($artifact, $profile);
+            $action->handle($artifact, $profile, waitForGenerator: false);
+        } catch (CriticalCssGeneratorBusyException) {
+            // Another browser (a warm, a canary or another worker) is capturing. Running beside
+            // it slows both navigations past their timeout on a small host, so wait without
+            // spending an attempt; the artifact has not been touched.
+            DeferCriticalCssGenerationAction::run($this, $artifact);
         } catch (UnreachableCriticalCssTargetException|InvalidArgumentException $exception) {
             // The target 404s, redirects away, or is not an enabled site domain.
             // Retrying can never change that, and bot-probed URLs would otherwise

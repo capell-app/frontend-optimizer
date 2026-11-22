@@ -15,6 +15,7 @@ return [
         'empty_failed' => 'Critical CSS automatic generation is enabled, but no public URLs have enrolled for generation.',
         'empty_label' => 'Frontend Optimiser: generated CSS available for public URLs',
         'failed' => 'State: :state. Bytes: :bytes/:limit. Attempts: :attempts. Next attempt: :next. Retry exhausted: :exhausted.',
+        'generation_paused' => 'Paused. A deployment has paused critical CSS generation, so this URL has no usable CSS yet and loads its full stylesheet in the meantime. It is checked normally once the pause ends. Attempts: :attempts.',
         'generation_pending' => 'Generating. The artifact was created recently and has no usable CSS yet, so the page loads its full stylesheet in the meantime. Attempts: :attempts of :limit. Next attempt: :next. This becomes a failure if nothing is generated within the grace window.',
         'label' => 'Frontend Optimiser: generated CSS ready for :url',
         'passed' => 'A validated :bytes byte artifact exists. Generation attempts: :attempts.',
@@ -23,6 +24,7 @@ return [
     ],
     'state_awaiting' => 'Awaiting render',
     'state_generating' => 'Generating',
+    'state_paused' => 'Paused',
     'values' => [
         'no' => 'no',
         'not_scheduled' => 'not scheduled',

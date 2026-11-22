@@ -111,6 +111,9 @@ return [
         'browsers_path' => Env::get('PLAYWRIGHT_BROWSERS_PATH'),
         'script' => Env::get('CAPELL_FRONTEND_OPTIMIZER_SCRIPT'),
         'timeout' => 120,
+        // Seconds one page navigation may take before it is retried (up to three attempts).
+        // Above Playwright's 30 second default so a contended host does not fail a capture.
+        'navigation_timeout' => 60,
         'viewports' => [
             ['width' => 390, 'height' => 844],
             ['width' => 768, 'height' => 1024],

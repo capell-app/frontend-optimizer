@@ -74,7 +74,6 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 
 - `AuditCssDebtAction`
 - `BuildFrontendBundleReportAction`
-- `BuildOptimizedImageMarkupAction`
 - `ClaimCriticalCssGenerationAction`
 - `DeferCriticalCssGenerationAction`
 - `DescribeCriticalCssScopeAction`
@@ -134,7 +133,7 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 ### Scheduled commands
 
 - `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`
-- `capell:frontend-optimizer:status --repair --probe-storage (everyFiveMinutes; manifest declared)`
+- `capell:frontend-optimizer:status --repair --probe-storage (everyThirtyMinutes; manifest declared)`
 
 ### Console command classes
 

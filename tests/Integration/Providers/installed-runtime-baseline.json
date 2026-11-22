@@ -4,10 +4,10 @@
     "scenarios": {
         "default": {
             "source": {
-                "ref": "c92ce184be4d91c372f35ca125ea25f6c1308599",
-                "commit": "c92ce184be4d91c372f35ca125ea25f6c1308599",
+                "ref": "HEAD",
+                "commit": "eac91cdab91f3258383856a174d2c530cbf128a1",
                 "providers": {
-                    "Providers/FrontendOptimizerServiceProvider.php": "cad27a430081f46bdd2bb391e22bafb23d3f313b2b5232d1dd614f06cf1242c5",
+                    "Providers/FrontendOptimizerServiceProvider.php": "f52c18be883900ea7844f83d266a094d65b8c04e5a802ef63e045e6f967bb919",
                     "Providers/MigrationMetadataServiceProvider.php": "7f02be22e3b55fa8ebff3d9fc92a08440a825fdb1328274a4f8150489849bd1d"
                 },
                 "configure": null
@@ -15,9 +15,7 @@
             "disabledContributions": [
                 "Capell\\FrontendOptimizer\\Models\\FrontendCriticalCssArtifact",
                 "Capell\\FrontendOptimizer\\Models\\FrontendRenderProfile",
-                "Capell\\FrontendOptimizer\\Models\\FrontendOptimizationRun",
-                "capell:frontend-optimizer:prune-profiles",
-                "capell:frontend-optimizer:status --repair --probe-storage"
+                "Capell\\FrontendOptimizer\\Models\\FrontendOptimizationRun"
             ],
             "surfaces": {
                 "bindings": {
@@ -111,6 +109,7 @@
                         "playwright.allow_private_network_targets": false,
                         "playwright.browsers_path": "<path>",
                         "playwright.capture_concurrency": 4,
+                        "playwright.navigation_timeout": 60,
                         "playwright.node_binary": "node",
                         "playwright.private_request_basic_auth.enabled": false,
                         "playwright.private_request_basic_auth.password": "<secret>",
@@ -188,6 +187,7 @@
                     "capell-frontend-optimizer.playwright.allow_private_network_targets",
                     "capell-frontend-optimizer.playwright.browsers_path",
                     "capell-frontend-optimizer.playwright.capture_concurrency",
+                    "capell-frontend-optimizer.playwright.navigation_timeout",
                     "capell-frontend-optimizer.playwright.node_binary",
                     "capell-frontend-optimizer.playwright.private_request_basic_auth",
                     "capell-frontend-optimizer.playwright.private_request_basic_auth.enabled",
@@ -271,7 +271,7 @@
                         "cache-dependency",
                         "cache-dependency:Capell\\FrontendOptimizer\\Models\\FrontendCriticalCssArtifact",
                         "Capell\\FrontendOptimizer\\Models\\FrontendCriticalCssArtifact",
-                        "Capell\\Frontend\\Support\\Cache\\CacheInvalidationRegistry",
+                        "Capell\\Core\\Support\\Cache\\CacheDependencyRegistry",
                         "frontend",
                         "context"
                     ],
@@ -279,7 +279,7 @@
                         "cache-dependency",
                         "cache-dependency:Capell\\FrontendOptimizer\\Models\\FrontendRenderProfile",
                         "Capell\\FrontendOptimizer\\Models\\FrontendRenderProfile",
-                        "Capell\\Frontend\\Support\\Cache\\CacheInvalidationRegistry",
+                        "Capell\\Core\\Support\\Cache\\CacheDependencyRegistry",
                         "frontend",
                         "context"
                     ]
@@ -334,6 +334,16 @@
                             ]
                         }
                     },
+                    "Capell\\Core\\Support\\Cache\\CacheDependencyRegistry": {
+                        "items": {
+                            "Capell\\FrontendOptimizer\\Models\\FrontendCriticalCssArtifact": [
+                                "frontend-optimizer-*"
+                            ],
+                            "Capell\\FrontendOptimizer\\Models\\FrontendRenderProfile": [
+                                "frontend-optimizer-*"
+                            ]
+                        }
+                    },
                     "Capell\\Core\\Support\\Migration\\MigrationRootRegistry": {
                         "roots": {
                             "capell-app/frontend-optimizer": [
@@ -359,18 +369,24 @@
                         "settingsClasses": {
                             "frontend_optimizer": "Capell\\FrontendOptimizer\\Settings\\FrontendOptimizerSettings"
                         }
-                    },
-                    "Capell\\Frontend\\Support\\Cache\\CacheInvalidationDependencyRegistry": {
-                        "modelDependencies": {
-                            "Capell\\FrontendOptimizer\\Models\\FrontendCriticalCssArtifact": [
-                                "frontend-optimizer-*"
-                            ],
-                            "Capell\\FrontendOptimizer\\Models\\FrontendRenderProfile": [
-                                "frontend-optimizer-*"
-                            ]
-                        }
                     }
                 },
+                "schedule": [
+                    [
+                        "'<php>' 'artisan' capell:frontend-optimizer:prune-profiles",
+                        "0 0 * * *",
+                        "Prune stale Frontend Optimiser render profiles and generated asset files.",
+                        true,
+                        null
+                    ],
+                    [
+                        "'<php>' 'artisan' capell:frontend-optimizer:status --repair --probe-storage",
+                        "*/30 * * * *",
+                        "Report per-URL critical CSS health and optionally re-enqueue recoverable artifacts.",
+                        true,
+                        null
+                    ]
+                ],
                 "tagged-consumers": {
                     "capell.layout_schema.extenders": [
                         "Capell\\FrontendOptimizer\\Filament\\Extenders\\FrontendOptimizerLayoutSchemaExtender"
@@ -475,6 +491,7 @@
                         "playwright.allow_private_network_targets": false,
                         "playwright.browsers_path": "<path>",
                         "playwright.capture_concurrency": 4,
+                        "playwright.navigation_timeout": 60,
                         "playwright.node_binary": "node",
                         "playwright.private_request_basic_auth.enabled": false,
                         "playwright.private_request_basic_auth.password": "<secret>",
@@ -552,6 +569,7 @@
                     "capell-frontend-optimizer.playwright.allow_private_network_targets",
                     "capell-frontend-optimizer.playwright.browsers_path",
                     "capell-frontend-optimizer.playwright.capture_concurrency",
+                    "capell-frontend-optimizer.playwright.navigation_timeout",
                     "capell-frontend-optimizer.playwright.node_binary",
                     "capell-frontend-optimizer.playwright.private_request_basic_auth",
                     "capell-frontend-optimizer.playwright.private_request_basic_auth.enabled",

@@ -13,6 +13,16 @@ use Throwable;
 
 final class CriticalCssSettings
 {
+    /**
+     * The longest any one generation run may take. It stays inside the queued job's
+     * timeout (GenerateCriticalCssJob::$timeout, 600 s) with room for the job's own
+     * work, so the worker never kills a job mid-capture and leaves its locks held.
+     */
+    public const int MAX_GENERATION_RUN_SECONDS = 540;
+
+    /** Seconds a generation lock outlives its browser process. */
+    public const int GENERATION_LOCK_MARGIN_SECONDS = 30;
+
     public function __construct(private readonly CriticalCssGeneratorRuntime $generatorRuntime) {}
 
     public function enabled(): bool
@@ -89,6 +99,39 @@ final class CriticalCssSettings
     public function playwrightTimeout(): int
     {
         return max(1, (int) $this->setting('playwright_timeout', config('capell-frontend-optimizer.playwright.timeout', 120)));
+    }
+
+    /** Seconds one capture navigation may take; the generator retries a timed-out navigation. */
+    public function playwrightNavigationTimeout(): int
+    {
+        $configured = config('capell-frontend-optimizer.playwright.navigation_timeout', 60);
+
+        return is_numeric($configured) ? max(1, (int) $configured) : 60;
+    }
+
+    /** Seconds one navigation may take across the generator's three attempts and the backoff between them (2 s, then 4 s). */
+    public function playwrightNavigationBudget(): int
+    {
+        return $this->playwrightNavigationTimeout() * 3 + 6;
+    }
+
+    /**
+     * Seconds one generation run may take for this many targets: the saved browser
+     * timeout, ten seconds a target, or every capture wave using its whole navigation
+     * budget (captures run captureConcurrency() at a time), whichever is longest, capped
+     * at MAX_GENERATION_RUN_SECONDS. The browser process is killed after this, and the
+     * generation locks outlast it.
+     */
+    public function generationRunSeconds(int $targetCount): int
+    {
+        $targetCount = max(1, $targetCount);
+        $waves = intdiv($targetCount + $this->captureConcurrency() - 1, $this->captureConcurrency());
+
+        return min(self::MAX_GENERATION_RUN_SECONDS, max(
+            $this->playwrightTimeout(),
+            $targetCount * 10,
+            $waves * $this->playwrightNavigationBudget(),
+        ));
     }
 
     public function captureConcurrency(): int
