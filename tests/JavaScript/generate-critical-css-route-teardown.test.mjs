@@ -33,7 +33,13 @@ const defaultTarget = {
 const runGenerator = async (
     documentStatus,
     target = defaultTarget,
-    { gotoTimeouts = 0, navigationMilliseconds = 0, renderOptions = {} } = {},
+    {
+        gotoTimeouts = 0,
+        navigationMilliseconds = 0,
+        renderOptions = {},
+        stylesheet = 'ready',
+        stylesheetMilliseconds = 0,
+    } = {},
 ) => {
     const temporaryDirectory = await mkdtemp(
         path.join(os.tmpdir(), 'capell-critical-css-teardown-'),
@@ -62,6 +68,10 @@ const runGenerator = async (
                 CAPELL_ROUTE_TEARDOWN_GOTO_TIMEOUTS: String(gotoTimeouts),
                 CAPELL_ROUTE_TEARDOWN_GOTO_MILLISECONDS: String(
                     navigationMilliseconds,
+                ),
+                CAPELL_ROUTE_TEARDOWN_STYLESHEET: stylesheet,
+                CAPELL_ROUTE_TEARDOWN_STYLESHEET_MILLISECONDS: String(
+                    stylesheetMilliseconds,
                 ),
                 CAPELL_ROUTE_TEARDOWN_PUBLIC_ORIGIN: new URL(target.url).origin,
             },
@@ -220,6 +230,64 @@ for (const { budgetSeconds, navigationMilliseconds } of [
             const { navigations } = await run.readObservations()
 
             assert.deepEqual(navigations, [{ timeout: budgetSeconds * 1000 }])
+        } finally {
+            await run.cleanUp()
+        }
+    })
+}
+
+// A stylesheet that is slow on a loaded host must get the same budget as the
+// navigation. The release window failed at Playwright's fixed 30 seconds on a
+// wait that has no budget of its own.
+test('waits for a slow stylesheet inside the navigation budget instead of failing at 30s', async () => {
+    const run = await runGenerator(200, defaultTarget, {
+        renderOptions: { navigation_timeout_seconds: 90 },
+        stylesheetMilliseconds: 45_000,
+    })
+
+    try {
+        assert.equal(run.code, 0, run.stderr)
+        assert.match(await run.readOutput(), /\.hero \{ display: grid; \}/)
+    } finally {
+        await run.cleanUp()
+    }
+})
+
+test('names the stylesheet and the page when a stylesheet outlasts the budget', async () => {
+    const run = await runGenerator(200, defaultTarget, {
+        renderOptions: { navigation_timeout_seconds: 60 },
+        stylesheetMilliseconds: 75_000,
+    })
+
+    try {
+        assert.equal(run.code, 1)
+        assert.match(
+            run.stderr,
+            /Critical CSS stylesheet \/build\/hero\.css did not finish loading within 60000ms for https:\/\/public\.example\.test\/landing\./,
+        )
+    } finally {
+        await run.cleanUp()
+    }
+})
+
+// A stylesheet that failed to load can never become readable, so waiting for
+// it only burns the budget. It must stop at once and say why.
+for (const { stylesheet, reason } of [
+    { stylesheet: 'failed', reason: 'failed to load' },
+    { stylesheet: 'empty', reason: 'loaded with no readable rules' },
+]) {
+    test(`reports a ${stylesheet} stylesheet at once instead of waiting out the timeout`, async () => {
+        const run = await runGenerator(200, defaultTarget, { stylesheet })
+
+        try {
+            assert.equal(run.code, 1)
+            assert.doesNotMatch(run.stderr, /Timeout|did not finish loading/)
+            assert.match(
+                run.stderr,
+                new RegExp(
+                    `could not be read through CSSOM: /build/hero\\.css ${reason}`,
+                ),
+            )
         } finally {
             await run.cleanUp()
         }

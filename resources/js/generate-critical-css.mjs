@@ -440,6 +440,16 @@ const renderTarget = async (page, targetUrl, privateRequestUrl) => {
 
         for (const link of links) {
             const href = link.href
+            // A stylesheet that fails to load (404, blocked, cross-origin
+            // without CORS) never produces a readable sheet, so record it for
+            // the wait below to stop at once instead of timing out.
+            link.addEventListener(
+                'error',
+                () => {
+                    link.dataset.capellStylesheetState = 'failed'
+                },
+                { once: true },
+            )
             link.removeAttribute('href')
             link.crossOrigin = 'anonymous'
             link.media = 'all'
@@ -456,30 +466,47 @@ const renderTarget = async (page, targetUrl, privateRequestUrl) => {
     }
 
     for (const stylesheetPath of activatedPaths) {
-        await page.waitForFunction(
-            (path) =>
-                Array.from(document.styleSheets).some((stylesheet) => {
-                    if (!stylesheet.href) {
-                        return false
-                    }
+        try {
+            // The wait ends as soon as the stylesheet is readable or can never
+            // become readable (its load failed, or it loaded with no rules),
+            // so a broken stylesheet is reported at once with its cause. It
+            // shares the navigation budget: on a loaded host the stylesheet is
+            // as slow as the document and must not fail at Playwright's fixed
+            // 30 seconds.
+            await page.waitForFunction(
+                (path) =>
+                    Array.from(
+                        document.querySelectorAll('link[rel="stylesheet"]'),
+                    ).some((link) => {
+                        const linkUrl = new URL(link.href, window.location.href)
 
-                    const stylesheetUrl = new URL(
-                        stylesheet.href,
-                        window.location.href,
-                    )
+                        if (linkUrl.pathname !== path) {
+                            return false
+                        }
 
-                    if (stylesheetUrl.pathname !== path) {
-                        return false
-                    }
+                        if (link.dataset.capellStylesheetState === 'failed') {
+                            return true
+                        }
 
-                    try {
-                        return stylesheet.cssRules.length > 0
-                    } catch {
-                        return false
-                    }
-                }),
-            stylesheetPath,
-        )
+                        try {
+                            return link.sheet !== null
+                        } catch {
+                            return false
+                        }
+                    }),
+                stylesheetPath,
+                { timeout: navigationTimeoutMilliseconds },
+            )
+        } catch (error) {
+            if (error?.name !== 'TimeoutError') {
+                throw error
+            }
+
+            throw new Error(
+                `Critical CSS stylesheet ${stylesheetPath} did not finish loading within ${navigationTimeoutMilliseconds}ms for ${targetUrl.origin}${targetUrl.pathname}.`,
+                { cause: error },
+            )
+        }
     }
 
     const readableStylesheets = await page.evaluate((stylesheetPaths) => {
@@ -507,8 +534,37 @@ const renderTarget = async (page, targetUrl, privateRequestUrl) => {
     }, activatedPaths)
 
     if (readableStylesheets.length !== activatedPaths.length) {
+        const readablePaths = new Set(
+            readableStylesheets.map(({ path }) => path),
+        )
+        const unreadable = activatedPaths.filter(
+            (path) => !readablePaths.has(path),
+        )
+        const states = await page.evaluate(
+            (paths) =>
+                paths.map((path) => {
+                    const link = Array.from(
+                        document.querySelectorAll('link[rel="stylesheet"]'),
+                    ).find(
+                        (candidate) =>
+                            new URL(candidate.href, window.location.href)
+                                .pathname === path,
+                    )
+
+                    return link?.dataset.capellStylesheetState === 'failed'
+                        ? 'failed to load'
+                        : 'loaded with no readable rules'
+                }),
+            unreadable,
+        )
+
         throw new Error(
-            'An activated eligible stylesheet could not be read through CSSOM.',
+            `An activated eligible stylesheet could not be read through CSSOM: ${unreadable
+                .map(
+                    (path, index) =>
+                        `${path} ${states?.[index] ?? 'unreadable'}`,
+                )
+                .join(', ')} (${targetUrl.origin}${targetUrl.pathname}).`,
         )
     }
 

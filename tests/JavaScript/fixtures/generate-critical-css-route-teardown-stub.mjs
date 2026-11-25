@@ -20,6 +20,16 @@
 // CAPELL_ROUTE_TEARDOWN_GOTO_MILLISECONDS models a navigation that takes that
 // long to deliver its document: it times out, without sleeping, only when the
 // timeout it was given (Playwright's default is 30 seconds) is shorter.
+//
+// CAPELL_ROUTE_TEARDOWN_STYLESHEET sets how the eligible stylesheet ends up:
+// "ready" (default), "failed" (its load errored, so no sheet ever exists) or
+// "empty" (it loaded with no rules). waitForFunction runs the generator's real
+// predicate against a minimal document in that state and, like Playwright,
+// times out when the predicate is still false, so a predicate that can never
+// be satisfied is a timeout here too. CAPELL_ROUTE_TEARDOWN_STYLESHEET_MILLISECONDS
+// models a stylesheet that takes that long to become readable: it times out,
+// without sleeping, only when the timeout it was given (Playwright's default
+// is 30 seconds) is shorter.
 import { writeFile } from 'node:fs/promises'
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
 
@@ -36,7 +46,40 @@ let remainingGotoTimeouts = Number(
 const publicOrigin =
     process.env.CAPELL_ROUTE_TEARDOWN_PUBLIC_ORIGIN ??
     'https://public.example.test'
+const stylesheetState = process.env.CAPELL_ROUTE_TEARDOWN_STYLESHEET ?? 'ready'
+const stylesheetMilliseconds = Number(
+    process.env.CAPELL_ROUTE_TEARDOWN_STYLESHEET_MILLISECONDS ?? 0,
+)
 const pages = []
+
+const withFakeDocument = (callback) => {
+    const href = 'https://public.example.test/build/hero.css'
+    const sheet =
+        stylesheetState === 'failed'
+            ? null
+            : { href, cssRules: stylesheetState === 'empty' ? [] : [{}] }
+    const link = {
+        dataset:
+            stylesheetState === 'failed'
+                ? { capellStylesheetState: 'failed' }
+                : {},
+        href,
+        sheet,
+    }
+
+    globalThis.window = { location: { href: 'https://public.example.test/' } }
+    globalThis.document = {
+        querySelectorAll: () => [link],
+        styleSheets: sheet === null ? [] : [sheet],
+    }
+
+    try {
+        return callback()
+    } finally {
+        delete globalThis.window
+        delete globalThis.document
+    }
+}
 
 const createPage = () => {
     let routeHandlers = []
@@ -215,7 +258,17 @@ const createPage = () => {
             }
 
             if (evaluations === 2) {
-                return [{ path: '/build/hero.css', ruleCount: 1 }]
+                return stylesheetState === 'ready'
+                    ? [{ path: '/build/hero.css', ruleCount: 1 }]
+                    : []
+            }
+
+            if (evaluations === 3 && stylesheetState !== 'ready') {
+                return [
+                    stylesheetState === 'failed'
+                        ? 'failed to load'
+                        : 'loaded with no readable rules',
+                ]
             }
 
             if (argument?.stylesheetPaths) {
@@ -303,7 +356,19 @@ const createPage = () => {
             dropInterception()
         },
         url: () => currentUrl,
-        async waitForFunction() {},
+        async waitForFunction(predicate, argument, options = {}) {
+            const timeout = options.timeout ?? 30_000
+            const settled = withFakeDocument(() => predicate(argument))
+
+            if (!settled || stylesheetMilliseconds > timeout) {
+                const error = new Error(
+                    `page.waitForFunction: Timeout ${timeout}ms exceeded.`,
+                )
+                error.name = 'TimeoutError'
+
+                throw error
+            }
+        },
     }
 
     pages.push(page)
