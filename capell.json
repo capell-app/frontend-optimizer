@@ -6,6 +6,7 @@
     "kind": "package",
     "capellApiVersion": "^1.0",
     "version": "1.0.0",
+    "launchStatus": "preview",
     "description": "Builds the styles needed for the top of each page in a background browser and inlines them, loading the full stylesheet afterwards.",
     "product": {
         "group": "Capell Operations",
