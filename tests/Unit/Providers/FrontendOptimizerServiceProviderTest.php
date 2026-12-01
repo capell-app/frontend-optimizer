@@ -33,6 +33,7 @@ use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
 use Capell\FrontendOptimizer\Tests\FrontendOptimizerTestCase;
+use Capell\Tests\Support\Filament\RegisteredPanel;
 use Filament\Events\ServingFilament;
 use Filament\Facades\Filament;
 use Filament\Panel;
@@ -214,7 +215,7 @@ final class FrontendOptimizerServiceProviderTest extends FrontendOptimizerTestCa
 
         expect($canonical->class)->toBe(PageBlueprintConfigurator::class);
 
-        $nonCapellPanel = Filament::getPanel('non-capell-panel');
+        $nonCapellPanel = RegisteredPanel::get('non-capell-panel');
         Filament::setCurrentPanel($nonCapellPanel);
 
         expect($nonCapellPanel->hasPlugin(CapellAdminPlugin::ID))->toBeFalse();
