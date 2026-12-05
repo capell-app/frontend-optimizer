@@ -13,6 +13,7 @@ use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Capell\FrontendOptimizer\Support\RenderProfileAssetRenderer;
+use Capell\FrontendOptimizer\Tests\Fixtures\PreparesFailedJobsTable;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Bus;
@@ -21,11 +22,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
-require_once __DIR__ . '/../../Support/FailedJobsFixture.php';
-
-beforeEach(function (): void {
-    frontendOptimizerEnsureFailedJobsTable();
-});
+uses(PreparesFailedJobsTable::class);
 
 function frontendOptimizerManifestPath(FrontendRenderProfile $profile): string
 {

@@ -12,9 +12,9 @@ use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Tests\Fixtures\PreparesCriticalCssPauseJobsTable;
 use Capell\FrontendOptimizer\Tests\Support\PausedCriticalCssTestGenerator;
 use Illuminate\Contracts\Queue\Job;
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Queue\Worker;
 use Illuminate\Queue\WorkerOptions;
 use Illuminate\Support\Facades\Bus;
@@ -22,8 +22,9 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+
+uses(PreparesCriticalCssPauseJobsTable::class);
 
 beforeEach(function (): void {
     $this->freezeTime();
@@ -39,15 +40,6 @@ beforeEach(function (): void {
     config()->set('capell-frontend-optimizer.release.live_identity', 'current-release');
     config()->set('capell-frontend-optimizer.release.worker_identity', 'current-release');
 
-    Schema::create('critical_css_pause_jobs', function (Blueprint $table): void {
-        $table->id();
-        $table->string('queue');
-        $table->longText('payload');
-        $table->unsignedTinyInteger('attempts');
-        $table->unsignedInteger('reserved_at')->nullable();
-        $table->unsignedInteger('available_at');
-        $table->unsignedInteger('created_at');
-    });
     $generator = new PausedCriticalCssTestGenerator;
     app()->instance(CriticalCssGenerator::class, $generator);
     // Bound under its own class too, so tests get it typed without a runtime instanceof guard

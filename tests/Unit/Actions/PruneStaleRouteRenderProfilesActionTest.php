@@ -8,15 +8,12 @@ use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Tests\Fixtures\PreparesFailedJobsTable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
-require_once __DIR__ . '/../../Support/FailedJobsFixture.php';
-
-beforeEach(function (): void {
-    frontendOptimizerEnsureFailedJobsTable();
-});
+uses(PreparesFailedJobsTable::class);
 
 it('deletes stale route profiles and their now-orphaned artifact', function (): void {
     Storage::fake('local');

@@ -16,15 +16,12 @@ use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Tests\Fixtures\PreparesFailedJobsTable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
-require_once __DIR__ . '/../../Support/FailedJobsFixture.php';
-
-beforeEach(function (): void {
-    frontendOptimizerEnsureFailedJobsTable();
-});
+uses(PreparesFailedJobsTable::class);
 
 it('reports stale render profiles without deleting rows or files during dry runs', function (): void {
     Storage::fake('local');
