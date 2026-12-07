@@ -33,6 +33,7 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 - `packages/frontend-optimizer/database/migrations/2026_07_13_000001_create_frontend_critical_css_artifacts_table.php`
 - `packages/frontend-optimizer/database/migrations/2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts.php`
 - `packages/frontend-optimizer/database/migrations/2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts.php`
+- `packages/frontend-optimizer/database/migrations/2026_12_06_000001_shorten_prefixed_frontend_optimizer_index_names.php`
 
 ### Settings migrations
 
@@ -168,7 +169,7 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 
 - Required tables: `frontend_critical_css_artifacts`, `frontend_render_profiles`, `frontend_optimization_runs`.
 - Models: `FrontendCriticalCssArtifact`, `FrontendOptimizationRun`, `FrontendRenderProfile`.
-- Migration files: `2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`, `2026_07_13_000001_create_frontend_critical_css_artifacts_table.php`, `2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts.php`, `2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts.php`.
+- Migration files: `2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`, `2026_07_13_000001_create_frontend_critical_css_artifacts_table.php`, `2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts.php`, `2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts.php`, `2026_12_06_000001_shorten_prefixed_frontend_optimizer_index_names.php`.
 - Migration impact: run host migrations through the package install flow before opening package surfaces.
 - Deletion/retention behaviour: migrations declare cascade-on-delete relationships and null-on-delete relationships; retention is scheduled through `capell:frontend-optimizer:prune-profiles` (daily; declared in the manifest).
 

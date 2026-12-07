@@ -5,9 +5,9 @@
         "default": {
             "source": {
                 "ref": "HEAD",
-                "commit": "eac91cdab91f3258383856a174d2c530cbf128a1",
+                "commit": "1a956e61768d64e584c082c5cf1be98f5aa5a0d6",
                 "providers": {
-                    "Providers/FrontendOptimizerServiceProvider.php": "f52c18be883900ea7844f83d266a094d65b8c04e5a802ef63e045e6f967bb919",
+                    "Providers/FrontendOptimizerServiceProvider.php": "a8c70da1745211717e9440975b754cff8443a1ed9bea59d33640d96ea7c32c05",
                     "Providers/MigrationMetadataServiceProvider.php": "7f02be22e3b55fa8ebff3d9fc92a08440a825fdb1328274a4f8150489849bd1d"
                 },
                 "configure": null

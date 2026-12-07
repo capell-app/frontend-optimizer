@@ -2,7 +2,7 @@ export const cleanCriticalCssProfiles = (root = document) => {
     const profileMarkers = Array.from(
         root.querySelectorAll('meta[name="critical-css-profile"]'),
     )
-    const activeMarker = profileMarkers.at(-1)
+    const activeMarker = profileMarkers[profileMarkers.length - 1]
     const activeProfile = activeMarker?.getAttribute('content') ?? ''
 
     root.querySelectorAll('style[data-critical-css]').forEach((style) => {

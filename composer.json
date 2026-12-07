@@ -6,7 +6,7 @@
     "require": {
         "php": "^8.4",
         "capell-app/admin": "^1.0.66",
-        "capell-app/core": "^1.0.79",
+        "capell-app/core": "^1.0.87",
         "capell-app/frontend": "^1.0.79",
         "lorisleiva/laravel-actions": "^2.8",
         "spatie/laravel-data": "^4.5",

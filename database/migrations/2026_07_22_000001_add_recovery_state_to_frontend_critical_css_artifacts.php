@@ -14,7 +14,7 @@ return new class extends Migration
         Schema::table(TableName::resolve('frontend_critical_css_artifacts'), function (Blueprint $table): void {
             $table->unsignedInteger('generation_attempts')->default(0)->after('status');
             $table->timestamp('last_generation_attempt_at')->nullable()->after('generation_attempts');
-            $table->timestamp('next_generation_attempt_at')->nullable()->index()->after('last_generation_attempt_at');
+            $table->timestamp('next_generation_attempt_at')->nullable()->index(TableName::index('frontend_critical_css_artifacts', 'next_generation_attempt_at', 'index'))->after('last_generation_attempt_at');
         });
 
         Schema::table(TableName::resolve('frontend_render_profiles'), function (Blueprint $table): void {
@@ -32,7 +32,7 @@ return new class extends Migration
         });
 
         Schema::table(TableName::resolve('frontend_critical_css_artifacts'), function (Blueprint $table): void {
-            $table->dropIndex(['next_generation_attempt_at']);
+            $table->dropIndex(TableName::index('frontend_critical_css_artifacts', 'next_generation_attempt_at', 'index'));
             $table->dropColumn([
                 'generation_attempts',
                 'last_generation_attempt_at',

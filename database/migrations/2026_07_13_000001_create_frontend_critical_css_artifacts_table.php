@@ -30,7 +30,7 @@ return new class extends Migration
                 $table->foreignId('critical_css_artifact_id')
                     ->nullable()
                     ->after('id')
-                    ->constrained(TableName::resolve('frontend_critical_css_artifacts'))
+                    ->constrained(TableName::resolve('frontend_critical_css_artifacts'), indexName: TableName::index('frontend_render_profiles', 'critical_css_artifact_id', 'foreign'))
                     ->nullOnDelete();
             });
         }
@@ -39,8 +39,14 @@ return new class extends Migration
     public function down(): void
     {
         if (Schema::hasColumn(TableName::resolve('frontend_render_profiles'), 'critical_css_artifact_id')) {
-            Schema::table(TableName::resolve('frontend_render_profiles'), function (Blueprint $table): void {
-                $table->dropConstrainedForeignId('critical_css_artifact_id');
+            // Drop the key under the name the database holds (long or short); SQLite keeps no key names and drops by column.
+            $foreignKey = collect(Schema::getForeignKeys(TableName::resolve('frontend_render_profiles')))
+                ->first(static fn (array $key): bool => $key['columns'] === ['critical_css_artifact_id']);
+            $name = $foreignKey['name'] ?? null;
+
+            Schema::table(TableName::resolve('frontend_render_profiles'), function (Blueprint $table) use ($name): void {
+                $table->dropForeign(is_string($name) && $name !== '' ? $name : ['critical_css_artifact_id']);
+                $table->dropColumn('critical_css_artifact_id');
             });
         }
 
