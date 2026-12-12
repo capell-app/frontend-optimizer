@@ -57,7 +57,7 @@ Actions separate scope resolution, profile persistence, asset rendering, critica
 - Database changes: package migrations are declared.
 - Config: `config/capell-frontend-optimizer.php`.
 - Settings: `Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings`.
-- Queues or schedules: scheduled commands `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair --probe-storage (everyThirtyMinutes; manifest declared)`; queue jobs `GenerateCriticalCssJob`.
+- Queues or schedules: scheduled commands `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair --probe-storage (everyThirtyMinutes; manifest declared)`; queue jobs `GenerateCriticalCssJob`, `InvalidateFrontendOutputAfterCriticalCssJob`.
 - Cache tags: `frontend-optimizer`.
 - Commands: `capell:frontend-optimizer:generate-critical-css`, `capell:frontend-optimizer:pause-generation`, `capell:frontend-optimizer:prune-profiles`, `capell:frontend-optimizer:resume-generation`, `capell:frontend-optimizer:status`.
 

@@ -6,6 +6,7 @@ namespace Capell\FrontendOptimizer\Actions;
 
 use Capell\Frontend\Contracts\FrontendOutputCacheInvalidator;
 use Capell\Frontend\Support\Cache\CacheInvalidationRegistry;
+use Capell\FrontendOptimizer\Jobs\InvalidateFrontendOutputAfterCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
@@ -25,8 +26,10 @@ class InvalidateGeneratedCriticalCssCacheAction
             }
         }
 
+        // Site-wide output changes once per batch of promotions, not once per artefact:
+        // the job waits until generation is no longer in flight and invalidates once.
         if (app()->bound(FrontendOutputCacheInvalidator::class)) {
-            resolve(FrontendOutputCacheInvalidator::class)->invalidateAll();
+            InvalidateFrontendOutputAfterCriticalCssJob::dispatch(now()->getTimestamp());
         }
     }
 }

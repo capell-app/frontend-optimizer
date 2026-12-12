@@ -173,6 +173,8 @@ Critical CSS generation updates the render profile after the public page has alr
 
 Frontend Optimiser registers both artifacts and render profiles as frontend cache invalidation dependencies and calls the package-neutral `CacheInvalidationRegistry` after successful generation. The package does not import `capell-app/html-cache` internals.
 
+Artifacts are shared by every page of a shape, so a promotion also invalidates the site-wide output cache through the package-neutral `FrontendOutputCacheInvalidator`. That invalidation is queued once per batch, not once per artifact: after a deployment generates many artifacts in a row, `InvalidateFrontendOutputAfterCriticalCssJob` waits on the generation queue while any artifact is still queued or running, checking every `capell-frontend-optimizer.critical_css_invalidation.poll_seconds` (60), and then invalidates once. A promotion while it waits adds nothing. During a very long batch, or behind an artifact stuck in the queue, it stops waiting after `capell-frontend-optimizer.critical_css_invalidation.max_wait_seconds` (900) and invalidates then, so a long batch invalidates at most once per wait. Without a real queue (the `sync` driver) it invalidates straight away.
+
 ## Livewire Navigation
 
 Generated styles carry an artifact hash in `data-critical-css`, and each response emits the active marker. A package-owned module runs after `livewire:navigated`, keeps the newest marker, and removes obsolete critical style and marker nodes left by Livewire's head merge. Navigating to a page without a generated artifact therefore removes the previous page's critical CSS and uses its blocking stylesheet fallback.

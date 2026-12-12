@@ -5,7 +5,7 @@
         "default": {
             "source": {
                 "ref": "HEAD",
-                "commit": "ad36399b797882a3ccd556bd28327a254254df1c",
+                "commit": "141483a6ab6446a21dd247fd4017fa57803dd9a8",
                 "providers": {
                     "Providers/FrontendOptimizerServiceProvider.php": "121e684a26abf07ce271a06836d1fabf36d66b77633d13580119512a87a7267a",
                     "Providers/MigrationMetadataServiceProvider.php": "7f02be22e3b55fa8ebff3d9fc92a08440a825fdb1328274a4f8150489849bd1d"
@@ -92,6 +92,8 @@
                         "awaiting_first_render.request_timeout_seconds": 10,
                         "blocking_warning_ttl_seconds": 3600,
                         "coverage_cache_seconds": 60,
+                        "critical_css_invalidation.max_wait_seconds": 900,
+                        "critical_css_invalidation.poll_seconds": 60,
                         "enabled": true,
                         "generation_claim_timeout_seconds": 900,
                         "generation_retry.delays_seconds": [
@@ -154,6 +156,9 @@
                     "capell-frontend-optimizer.awaiting_first_render.request_timeout_seconds",
                     "capell-frontend-optimizer.blocking_warning_ttl_seconds",
                     "capell-frontend-optimizer.coverage_cache_seconds",
+                    "capell-frontend-optimizer.critical_css_invalidation",
+                    "capell-frontend-optimizer.critical_css_invalidation.max_wait_seconds",
+                    "capell-frontend-optimizer.critical_css_invalidation.poll_seconds",
                     "capell-frontend-optimizer.enabled",
                     "capell-frontend-optimizer.generation_claim_timeout_seconds",
                     "capell-frontend-optimizer.generation_retry",
@@ -474,6 +479,8 @@
                         "awaiting_first_render.request_timeout_seconds": 10,
                         "blocking_warning_ttl_seconds": 3600,
                         "coverage_cache_seconds": 60,
+                        "critical_css_invalidation.max_wait_seconds": 900,
+                        "critical_css_invalidation.poll_seconds": 60,
                         "enabled": true,
                         "generation_claim_timeout_seconds": 900,
                         "generation_retry.delays_seconds": [
@@ -536,6 +543,9 @@
                     "capell-frontend-optimizer.awaiting_first_render.request_timeout_seconds",
                     "capell-frontend-optimizer.blocking_warning_ttl_seconds",
                     "capell-frontend-optimizer.coverage_cache_seconds",
+                    "capell-frontend-optimizer.critical_css_invalidation",
+                    "capell-frontend-optimizer.critical_css_invalidation.max_wait_seconds",
+                    "capell-frontend-optimizer.critical_css_invalidation.poll_seconds",
                     "capell-frontend-optimizer.enabled",
                     "capell-frontend-optimizer.generation_claim_timeout_seconds",
                     "capell-frontend-optimizer.generation_retry",

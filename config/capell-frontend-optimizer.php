@@ -27,6 +27,14 @@ return [
 
     'generation_claim_timeout_seconds' => 900,
 
+    // A promotion invalidates the site-wide output cache once generation is no longer
+    // queued or running, checking every poll interval, and no later than the maximum
+    // wait during a long batch, so the stale queue is not refilled after every artefact.
+    'critical_css_invalidation' => [
+        'max_wait_seconds' => 900,
+        'poll_seconds' => 60,
+    ],
+
     'queue' => Env::get('CAPELL_FRONTEND_OPTIMIZER_QUEUE', 'default'),
 
     'release' => [

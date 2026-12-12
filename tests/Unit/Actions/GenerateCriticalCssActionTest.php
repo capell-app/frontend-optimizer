@@ -10,6 +10,7 @@ use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Exceptions\CriticalCssGeneratorBusyException;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
+use Capell\FrontendOptimizer\Jobs\InvalidateFrontendOutputAfterCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
@@ -20,6 +21,7 @@ use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 it('rejects direct generation in web requests before acquiring a lock or changing generation state', function (bool $force): void {
@@ -173,6 +175,48 @@ it('invalidates cached frontend output after successful generation', function ()
     runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator), $artifact, $profile);
 
     expect($invalidator->invalidations)->toBe(1);
+});
+
+it('queues one site-wide output invalidation for a batch of promotions instead of one per artefact', function (): void {
+    Queue::fake([InvalidateFrontendOutputAfterCriticalCssJob::class]);
+    $invalidator = new class implements FrontendOutputCacheInvalidator
+    {
+        public int $invalidations = 0;
+
+        public function invalidateAll(): void
+        {
+            $this->invalidations++;
+        }
+    };
+    app()->instance(FrontendOutputCacheInvalidator::class, $invalidator);
+    $generator = new class implements CriticalCssGenerator
+    {
+        public function generate(FrontendCriticalCssArtifact $artifact): string
+        {
+            $path = 'capell/frontend-optimizer/critical-css/' . $artifact->hash . '.css';
+            putActionCriticalCssFixture($path);
+
+            return $path;
+        }
+    };
+
+    foreach (['batch-home', 'batch-pricing', 'batch-blog'] as $hash) {
+        $artifact = criticalCssArtifact($hash);
+        $profile = FrontendRenderProfile::query()->create([
+            'critical_css_artifact_id' => $artifact->getKey(),
+            'hash' => $hash,
+            'scope' => OptimizationScope::PageUrl->value,
+            'signature' => ['assets' => []],
+            'status' => OptimizationStatus::Pending->value,
+        ]);
+
+        runBoundAction(GenerateCriticalCssAction::class, new GenerateCriticalCssAction($generator), $artifact, $profile);
+
+        expect($artifact->refresh()->status)->toBe(OptimizationStatus::Generated->value);
+    }
+
+    expect($invalidator->invalidations)->toBe(0);
+    Queue::assertPushed(InvalidateFrontendOutputAfterCriticalCssJob::class, 1);
 });
 
 it('marks generation failed when regenerated html cannot be invalidated', function (): void {
