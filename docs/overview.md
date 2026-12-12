@@ -4,7 +4,7 @@
 
 Visitors on any device see the top of each page drawn from a few styles already built into it. The full stylesheet, the file that sets how everything looks, downloads behind it. Without that, the browser holds the page back until the whole file has arrived.
 
-The edit forms for a site, a layout or a page each get a Critical CSS tab, for the first-screen styles. It sets how pages are grouped when styles are built. A page without its own choice takes its layout's, then its site's. On any one page you can choose Disable above-the-fold CSS, and that page goes back to the ordinary stylesheet.
+The edit forms for a site and a layout each get a Critical CSS tab, for the first-screen styles. It sets how pages are grouped when styles are built. A page takes its layout's choice, then its site's. A page type can switch the styles off, and its pages go back to the ordinary stylesheet. Only developers and global administrators see these settings, and saving the form as anyone else keeps the stored values.
 
 Building the styles needs Chromium, a browser engine, and Node, which runs JavaScript. Both must be on the server that runs your background jobs. The default queue must use the database, Redis, SQS or Beanstalkd, and Capell skips the work on any other. A developer installs Chromium once with a command the package provides. The first visit to a page gets the normal stylesheet while Chromium opens the page at three screen sizes, in light and dark, and saves the styles it finds. Later visits get those saved styles in the page itself.
 
@@ -29,13 +29,9 @@ Apply the package's database and settings migrations, then confirm Diagnostics p
 
 Generation only opens enabled, registered site domains. Production blocks private or reserved network targets by default. If a deployment uses an internal origin, configure the documented private-target controls deliberately and keep them limited to that trusted environment.
 
-## Fine-tune a site, layout, or page
+## Fine-tune a site, layout, or page type
 
-The **Critical CSS** tab also appears when editing a site, layout, or page. Use its **Profile scope** setting to override the broader setting only where necessary. A page additionally offers these controls:
-
-- **Use as canonical coverage page** to prefer that published page when sampling its layout and page type;
-- **Always include this page** when it needs site-wide coverage despite sharing a render shape; and
-- **Disable above-the-fold CSS** to always deliver the full blocking stylesheet for that page.
+The **Critical CSS** tab also appears when editing a site or a layout. Use its **Profile scope** setting to override the broader setting only where necessary. A page type's settings can turn above-the-fold CSS off for every page of that type. Pages have no Critical CSS settings of their own; settings saved on a page in an earlier release still apply.
 
 Leave the scope blank to inherit the next broader setting. The tab shows whether a scope is explicit or inherited.
 
@@ -51,7 +47,7 @@ Keep the scheduler running. The daily `capell:frontend-optimizer:prune-profiles`
 
 - Generated artifacts are refreshed automatically as needed; there is no manual "clear optimised files" control.
 - Changes to the relevant page, layout, site, theme, asset graph, coverage, or extraction settings create a new artifact identity. The old artifact is retained until pruning rather than being overwritten in place.
-- Turn Critical CSS off for a page only when you have verified that its generated output is unsuitable. The full stylesheet remains the fallback.
+- Turn Critical CSS off for a page type only when you have verified that its generated output is unsuitable. The full stylesheet remains the fallback.
 - This package optimises delivery; it does not replace the normal cache controls available elsewhere in Capell.
 
 ---

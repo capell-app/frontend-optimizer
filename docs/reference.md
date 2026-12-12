@@ -56,7 +56,6 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 
 - `FrontendOptimizerPageTypeConfigurator`
 - `FrontendOptimizerLayoutSchemaExtender`
-- `FrontendOptimizerPageSchemaExtender`
 - `FrontendOptimizerSiteSchemaExtender`
 - `FrontendOptimizerSettingsSchema`
 - `CriticalCssScopeFields`

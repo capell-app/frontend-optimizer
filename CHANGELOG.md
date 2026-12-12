@@ -4,6 +4,7 @@ All notable changes to `capell-app/frontend-optimizer` will be documented in thi
 
 ## Unreleased
 
+- The page editor no longer has a Critical CSS tab. Critical CSS is set on sites, layouts and page types only. Settings saved on a page in an earlier release (profile scope, canonical coverage page, always include, disable) are kept and still apply, but can no longer be changed in the admin.
 - The scheduled status command no longer exits 1 while a release's new critical CSS artifacts are still being generated. An artifact that is missing or stale, never generated, has retries left and was created within the awaiting-first-render grace window is reported as `generation_pending` (a warning); older, exhausted, previously generated and invalid-output artifacts still fail.
 - Corrected the security inventory to distinguish content hashes from token hashes and include the browser capture client.
 - Fixed critical CSS generation for an origin served on a non-default port (a local App worktree): the private request now forwards the public host with its port, and subresources rewritten onto a default-port private origin no longer keep the public port.

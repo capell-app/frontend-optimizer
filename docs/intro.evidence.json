@@ -23,11 +23,10 @@
         ]
     },
     {
-        "claim": "The edit forms for a site, a layout or a page each get a Critical CSS tab, for the first-screen styles.",
+        "claim": "The edit forms for a site and a layout each get a Critical CSS tab, for the first-screen styles.",
         "evidence": [
             "src/Filament/Extenders/FrontendOptimizerSiteSchemaExtender.php",
             "src/Filament/Extenders/FrontendOptimizerLayoutSchemaExtender.php",
-            "src/Filament/Extenders/FrontendOptimizerPageSchemaExtender.php",
             "src/Filament/Support/CriticalCssScopeFields.php",
             "resources/lang/en/settings.php"
         ]
@@ -41,15 +40,23 @@
         ]
     },
     {
-        "claim": "A page without its own choice takes its layout's, then its site's.",
+        "claim": "A page takes its layout's choice, then its site's.",
         "evidence": ["src/Actions/ResolveOptimizationScopeAction.php"]
     },
     {
-        "claim": "On any one page you can choose Disable above-the-fold CSS, and that page goes back to the ordinary stylesheet.",
+        "claim": "A page type can switch the styles off, and its pages go back to the ordinary stylesheet.",
         "evidence": [
-            "src/Filament/Support/CriticalCssScopeFields.php",
+            "src/Filament/Configurators/Types/FrontendOptimizerPageTypeConfigurator.php",
             "resources/lang/en/settings.php",
-            "src/Actions/ClaimCriticalCssGenerationAction.php"
+            "src/Support/CriticalCssSettings.php"
+        ]
+    },
+    {
+        "claim": "Only developers and global administrators see these settings, and saving the form as anyone else keeps the stored values.",
+        "evidence": [
+            "src/Support/CriticalCssEditors.php",
+            "src/Filament/Extenders/FrontendOptimizerLayoutSchemaExtender.php",
+            "src/Filament/Configurators/Types/FrontendOptimizerPageTypeConfigurator.php"
         ]
     },
     {

@@ -5,9 +5,9 @@
         "default": {
             "source": {
                 "ref": "HEAD",
-                "commit": "1a956e61768d64e584c082c5cf1be98f5aa5a0d6",
+                "commit": "ad36399b797882a3ccd556bd28327a254254df1c",
                 "providers": {
-                    "Providers/FrontendOptimizerServiceProvider.php": "a8c70da1745211717e9440975b754cff8443a1ed9bea59d33640d96ea7c32c05",
+                    "Providers/FrontendOptimizerServiceProvider.php": "121e684a26abf07ce271a06836d1fabf36d66b77633d13580119512a87a7267a",
                     "Providers/MigrationMetadataServiceProvider.php": "7f02be22e3b55fa8ebff3d9fc92a08440a825fdb1328274a4f8150489849bd1d"
                 },
                 "configure": null
@@ -391,8 +391,8 @@
                     "capell.layout_schema.extenders": [
                         "Capell\\FrontendOptimizer\\Filament\\Extenders\\FrontendOptimizerLayoutSchemaExtender"
                     ],
-                    "capell.page_schema.extenders": [
-                        "Capell\\FrontendOptimizer\\Filament\\Extenders\\FrontendOptimizerPageSchemaExtender"
+                    "capell.security.csp_hash_source_provider": [
+                        "Capell\\FrontendOptimizer\\Support\\DeferredStylesheetScript"
                     ],
                     "capell.site_schema.extenders": [
                         "Capell\\FrontendOptimizer\\Filament\\Extenders\\FrontendOptimizerSiteSchemaExtender"
@@ -402,8 +402,8 @@
                     "capell.layout_schema.extenders": [
                         "Capell\\FrontendOptimizer\\Filament\\Extenders\\FrontendOptimizerLayoutSchemaExtender"
                     ],
-                    "capell.page_schema.extenders": [
-                        "Capell\\FrontendOptimizer\\Filament\\Extenders\\FrontendOptimizerPageSchemaExtender"
+                    "capell.security.csp_hash_source_provider": [
+                        "Capell\\FrontendOptimizer\\Support\\DeferredStylesheetScript"
                     ],
                     "capell.site_schema.extenders": [
                         "Capell\\FrontendOptimizer\\Filament\\Extenders\\FrontendOptimizerSiteSchemaExtender"

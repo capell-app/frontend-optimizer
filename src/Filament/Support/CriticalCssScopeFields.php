@@ -8,7 +8,6 @@ use Capell\FrontendOptimizer\Actions\DescribeCriticalCssScopeAction;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Database\Eloquent\Model;
@@ -18,9 +17,9 @@ final class CriticalCssScopeFields
     /**
      * @return array<int, Component>
      */
-    public static function make(string $level, bool $includePageOptions = false): array
+    public static function make(string $level): array
     {
-        $fields = [
+        return [
             Select::make('profile_scope')->live()
                 ->label(__('capell-frontend-optimizer::settings.profile_scope'))
                 ->options([
@@ -38,8 +37,10 @@ final class CriticalCssScopeFields
                     $root = is_array($root) ? $root : [];
 
                     $override = $get('profile_scope');
-                    $siteId = array_key_exists('site_id', $root) ? $root['site_id'] : $record?->getAttribute('site_id');
-                    $layoutId = array_key_exists('layout_id', $root) ? $root['layout_id'] : $record?->getAttribute('layout_id');
+                    // A site has no site_id and a layout no layout_id, so only a stored attribute is read.
+                    $stored = $record?->getAttributes() ?? [];
+                    $siteId = array_key_exists('site_id', $root) ? $root['site_id'] : ($stored['site_id'] ?? null);
+                    $layoutId = array_key_exists('layout_id', $root) ? $root['layout_id'] : ($stored['layout_id'] ?? null);
 
                     return DescribeCriticalCssScopeAction::run(
                         $level,
@@ -50,19 +51,5 @@ final class CriticalCssScopeFields
                     );
                 }),
         ];
-
-        if ($includePageOptions) {
-            $fields[] = Toggle::make('canonical_critical_css')
-                ->label(__('capell-frontend-optimizer::settings.canonical_critical_css'))
-                ->helperText(__('capell-frontend-optimizer::settings.canonical_critical_css_helper'));
-            $fields[] = Toggle::make('unique_critical_css')
-                ->label(__('capell-frontend-optimizer::settings.unique_critical_css'))
-                ->helperText(__('capell-frontend-optimizer::settings.unique_critical_css_helper'));
-            $fields[] = Toggle::make('disable_critical_css')
-                ->label(__('capell-frontend-optimizer::settings.disable_critical_css'))
-                ->helperText(__('capell-frontend-optimizer::settings.disable_critical_css_helper'));
-        }
-
-        return $fields;
     }
 }

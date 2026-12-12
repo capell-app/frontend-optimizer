@@ -24,7 +24,6 @@ use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExtender;
-use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerPageSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerSiteSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Settings\FrontendOptimizerSettingsSchema;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
@@ -45,7 +44,7 @@ use Spatie\LaravelPackageTools\Package;
 
 final class FrontendOptimizerServiceProviderTest extends FrontendOptimizerTestCase
 {
-    protected ?AdminSurfaceContributionData $pageBlueprintBeforePanelConstruction;
+    private ?AdminSurfaceContributionData $pageBlueprintBeforePanelConstruction = null;
 
     #[Test]
     public function registers_the_canonical_migration_filenames(): void
@@ -126,10 +125,11 @@ final class FrontendOptimizerServiceProviderTest extends FrontendOptimizerTestCa
     }
 
     #[Test]
-    public function registers_inherited_critical_css_controls_on_site_layout_and_page_editors(): void
+    public function registers_inherited_critical_css_controls_on_site_and_layout_editors_but_not_the_page_editor(): void
     {
-        expect(iterator_to_array(app()->tagged(PageSchemaExtender::TAG)))
-            ->toContainEqual(resolve(FrontendOptimizerPageSchemaExtender::class))
+        $pageExtenders = array_map(static fn (object $extender): string => $extender::class, iterator_to_array(app()->tagged(PageSchemaExtender::TAG), false));
+
+        expect(array_filter($pageExtenders, static fn (string $class): bool => str_starts_with($class, 'Capell\\FrontendOptimizer\\')))->toBe([])
             ->and(iterator_to_array(app()->tagged(LayoutSchemaExtender::TAG)))
             ->toContainEqual(resolve(FrontendOptimizerLayoutSchemaExtender::class))
             ->and(iterator_to_array(app()->tagged(SiteSchemaExtender::TAG)))
@@ -284,6 +284,7 @@ final class FrontendOptimizerServiceProviderTest extends FrontendOptimizerTestCa
         $app->booting(function (): void {
             $registry = CapellAdmin::getAdminSurfaceRegistry();
             $registry->clear();
+
             $key = sprintf(
                 'configurator:%s:%s',
                 ConfiguratorTypeEnum::Blueprint->value,

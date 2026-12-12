@@ -22,6 +22,7 @@ class RenderProfileAssetRenderer
         private readonly CriticalCssArtifactValidator $artifactValidator,
         private readonly CriticalCssInlineFormatter $criticalCssInlineFormatter,
         private readonly StylesheetRecoveryRenderer $stylesheetRecovery,
+        private readonly DeferredStylesheetScript $deferredStylesheetScript,
     ) {}
 
     public function render(FrontendRenderProfile $profile): HtmlString
@@ -61,6 +62,10 @@ class RenderProfileAssetRenderer
         }
 
         $html = [...$html, ...$assetHtml];
+
+        if (array_filter($assetHtml, static fn (string $tag): bool => str_contains($tag, 'data-deferred-stylesheet')) !== []) {
+            $html[] = $this->deferredStylesheetScript->tag();
+        }
 
         return new HtmlString(implode(PHP_EOL, array_filter($html, static fn (string $tag): bool => $tag !== '')));
     }
@@ -199,11 +204,11 @@ class RenderProfileAssetRenderer
         return match ($strategy) {
             AssetLoadingStrategy::Critical => $hasInlineCriticalCss ? '' : sprintf('<link rel="stylesheet" href="%s"%s>', $href, $recoveryAttributes),
             AssetLoadingStrategy::Blocking => sprintf('<link rel="stylesheet" href="%s"%s>', $href, $recoveryAttributes),
-            AssetLoadingStrategy::Preload => sprintf('<link rel="preload" as="style" href="%s"%s data-deferred-stylesheet onload="this.onload=null;this.rel=\'stylesheet\'"><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $recoveryAttributes, $href),
+            AssetLoadingStrategy::Preload => sprintf('<link rel="preload" as="style" href="%s"%s data-deferred-stylesheet><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $recoveryAttributes, $href),
             AssetLoadingStrategy::Deferred,
             AssetLoadingStrategy::Lazy,
             AssetLoadingStrategy::Interaction,
-            AssetLoadingStrategy::Idle => sprintf('<link rel="stylesheet" href="%s"%s media="print" data-deferred-stylesheet onload="this.media=\'all\'"><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $recoveryAttributes, $href),
+            AssetLoadingStrategy::Idle => sprintf('<link rel="stylesheet" href="%s"%s media="print" data-deferred-stylesheet><noscript><link rel="stylesheet" href="%s"></noscript>', $href, $recoveryAttributes, $href),
         };
     }
 

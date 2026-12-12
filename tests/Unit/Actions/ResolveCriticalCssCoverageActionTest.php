@@ -279,10 +279,8 @@ it('limits route coverage to active domains and paths owned by the current site'
     );
 
     expect($coverage->urls)->toContain('https://shared.test/first-site/marketplace/browse')
-        ->and($coverage->urls)->not->toContain(
-            'https://shared.test/second-site/marketplace/browse',
-            'https://other.test/marketplace/browse',
-        );
+        ->and($coverage->urls)->not->toContain('https://shared.test/second-site/marketplace/browse')
+        ->not->toContain('https://other.test/marketplace/browse');
 });
 
 it('uses each page URL registered domain and caches site coverage', function (): void {

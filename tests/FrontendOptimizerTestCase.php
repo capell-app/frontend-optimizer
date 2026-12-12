@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Tests;
 
 use Capell\Admin\Providers\AdminServiceProvider as CapellAdminServiceProvider;
+use Capell\Admin\Providers\Filament\AdminPanelProvider;
 use Capell\Core\Facades\CapellCore;
 use Capell\Frontend\Providers\FrontendServiceProvider;
 use Capell\FrontendOptimizer\Providers\FrontendOptimizerServiceProvider;
@@ -26,6 +27,7 @@ abstract class FrontendOptimizerTestCase extends AbstractTestCase
         return [
             ...parent::getPackageProviders($app),
             CapellAdminServiceProvider::class,
+            AdminPanelProvider::class,
             FrontendServiceProvider::class,
             LivewireServiceProvider::class,
             FrontendOptimizerServiceProvider::class,

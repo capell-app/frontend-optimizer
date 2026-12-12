@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 use Capell\FrontendOptimizer\Filament\Settings\FrontendOptimizerSettingsSchema;
+use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -57,6 +59,45 @@ it('adds translated helper text to technical optimizer settings', function (): v
 
         expect(frontendOptimizerHelperText($component))->toBe($translation);
     }
+});
+
+it('keeps the generator tuning fields in a collapsed Advanced section at the end', function (): void {
+    $livewire = new class extends LivewireComponent implements HasSchemas
+    {
+        use InteractsWithSchemas;
+    };
+    $schema = Schema::make($livewire);
+    $schema->components(FrontendOptimizerSettingsSchema::make($schema));
+
+    $topLevel = array_values(array_filter(
+        $schema->getComponents(),
+        static fn (mixed $component): bool => $component instanceof Component,
+    ));
+    $advanced = end($topLevel);
+
+    Assert::assertInstanceOf(Section::class, $advanced);
+    expect($advanced->getHeading())->toBe(__('capell-frontend-optimizer::settings.advanced'))
+        ->and($advanced->getKey(isAbsolute: false))->toBe('advanced')
+        ->and($advanced->isCollapsed())->toBeTrue();
+
+    $fieldNames = collect(flattenFrontendOptimizerSettingsComponents(array_values(array_filter(
+        $advanced->getChildComponents(),
+        static fn (mixed $child): bool => $child instanceof Component,
+    ))))
+        ->filter(static fn (Component $component): bool => $component instanceof Field)
+        ->map(static fn (Field $field): string => $field->getName())
+        ->values()
+        ->all();
+
+    expect($fieldNames)->toBe([
+        'profile_scope',
+        'max_inline_css_bytes',
+        'viewports',
+        'fold_multiplier',
+        'extra_fold_pixels',
+        'playwright_wait_strategy',
+        'playwright_timeout',
+    ]);
 });
 
 function frontendOptimizerHelperText(Component $component): string

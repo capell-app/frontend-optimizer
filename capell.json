@@ -57,7 +57,6 @@
             "type": "schema-extender",
             "class": "Capell\\FrontendOptimizer\\Manifest\\FrontendOptimizerSchemaExtendersContribution",
             "extenderClasses": [
-                "Capell\\FrontendOptimizer\\Filament\\Extenders\\FrontendOptimizerPageSchemaExtender",
                 "Capell\\FrontendOptimizer\\Filament\\Extenders\\FrontendOptimizerLayoutSchemaExtender",
                 "Capell\\FrontendOptimizer\\Filament\\Extenders\\FrontendOptimizerSiteSchemaExtender"
             ]

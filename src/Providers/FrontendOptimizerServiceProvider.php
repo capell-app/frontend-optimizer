@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Capell\FrontendOptimizer\Providers;
 
 use Capell\Admin\Contracts\Extenders\LayoutSchemaExtender;
-use Capell\Admin\Contracts\Extenders\PageSchemaExtender;
 use Capell\Admin\Contracts\Extenders\SiteSchemaExtender;
 use Capell\Admin\Data\AdminSurfaceContributionData;
 use Capell\Admin\Data\Extensions\ExtensionManagementSurfaceData;
@@ -14,6 +13,7 @@ use Capell\Admin\Enums\ConfiguratorTypeEnum;
 use Capell\Admin\Facades\CapellAdmin;
 use Capell\Admin\Filament\Plugin\CapellAdminPlugin;
 use Capell\Admin\Support\AdminSurfaceContributionRegistry;
+use Capell\Core\Contracts\Security\ProvidesCspHashSources;
 use Capell\Core\Support\Packages\AbstractPackageServiceProvider;
 use Capell\Frontend\Contracts\FrontendResourcePlanRenderer;
 use Capell\Frontend\Events\FrontendContextResolved;
@@ -28,7 +28,6 @@ use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExtender;
-use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerPageSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerSiteSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Settings\FrontendOptimizerSettingsSchema;
 use Capell\FrontendOptimizer\Listeners\CaptureCriticalCssPageTypeOptOut;
@@ -37,6 +36,7 @@ use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
+use Capell\FrontendOptimizer\Support\DeferredStylesheetScript;
 use Capell\FrontendOptimizer\Support\EmptyRouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
 use Capell\FrontendOptimizer\Support\RetiredBuildAssetDetector;
@@ -99,6 +99,7 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
     protected function bootInstalledRuntime(): void
     {
         $this->app->singleton(FrontendResourcePlanRenderer::class, CapellFrontendResourcePlanRenderer::class);
+        $this->app->tag(DeferredStylesheetScript::class, ProvidesCspHashSources::TAG);
         $this->registerSettings();
         $this->registerAdminSurface();
         $this->registerCacheInvalidationDependencies();
@@ -140,7 +141,6 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
 
     private function registerAdminSurface(): void
     {
-        $this->app->tag(FrontendOptimizerPageSchemaExtender::class, PageSchemaExtender::TAG);
         $this->app->tag(FrontendOptimizerLayoutSchemaExtender::class, LayoutSchemaExtender::TAG);
         $this->app->tag(FrontendOptimizerSiteSchemaExtender::class, SiteSchemaExtender::TAG);
 

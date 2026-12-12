@@ -126,19 +126,43 @@ final class BuildFrontendBundleReportAction
     {
         $result = Process::path(base_path())->run(['git', 'rev-parse', '--short', 'HEAD']);
 
-        if (! $result->successful()) {
-            return null;
+        $sha = $result->successful() ? trim($result->output()) : '';
+
+        if ($sha !== '') {
+            return $sha;
         }
 
-        $sha = trim($result->output());
+        $commit = $this->sealValue('app_commit');
 
-        return $sha !== '' ? $sha : null;
+        return $commit !== null ? substr($commit, 0, 7) : null;
     }
 
     private function releaseId(): ?string
     {
         $release = config('app.release');
 
-        return is_scalar($release) && (string) $release !== '' ? (string) $release : null;
+        if (is_scalar($release) && (string) $release !== '') {
+            return (string) $release;
+        }
+
+        return $this->sealValue('release');
+    }
+
+    /**
+     * Release directories on the server are not Git checkouts; the deploy writes the release name
+     * and commit into the release seal, so read them from there.
+     */
+    private function sealValue(string $key): ?string
+    {
+        $path = base_path('.capell-release-artifact.json');
+
+        if (! File::isFile($path)) {
+            return null;
+        }
+
+        $seal = json_decode(File::get($path), true);
+        $value = is_array($seal) ? ($seal[$key] ?? null) : null;
+
+        return is_string($value) && trim($value) !== '' ? trim($value) : null;
     }
 }

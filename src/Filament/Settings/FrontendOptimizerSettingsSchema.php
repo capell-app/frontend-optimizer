@@ -38,6 +38,13 @@ final class FrontendOptimizerSettingsSchema implements HasSchema
                             ->label(__('capell-frontend-optimizer::settings.automatic_generation')),
                         'capell-frontend-optimizer::settings.automatic_generation_helper',
                     ),
+                ]),
+            Section::make(__('capell-frontend-optimizer::settings.advanced'))
+                ->key('advanced', isInheritable: false)
+                ->columnSpanFull()
+                ->columns(2)
+                ->collapsed()
+                ->schema([
                     Select::make('profile_scope')
                         ->label(__('capell-frontend-optimizer::settings.profile_scope'))
                         ->helperText(__('capell-frontend-optimizer::settings.profile_scope_helper'))

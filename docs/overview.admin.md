@@ -19,13 +19,9 @@ Apply the package's database and settings migrations, then confirm Diagnostics p
 
 Generation only opens enabled, registered site domains. Production blocks private or reserved network targets by default. If a deployment uses an internal origin, configure the documented private-target controls deliberately and keep them limited to that trusted environment.
 
-## Fine-tune a site, layout, or page
+## Fine-tune a site, layout, or page type
 
-The **Critical CSS** tab also appears when editing a site, layout, or page. Use its **Profile scope** setting to override the broader setting only where necessary. A page additionally offers these controls:
-
-- **Use as canonical coverage page** to prefer that published page when sampling its layout and page type;
-- **Always include this page** when it needs site-wide coverage despite sharing a render shape; and
-- **Disable above-the-fold CSS** to always deliver the full blocking stylesheet for that page.
+The **Critical CSS** tab also appears when editing a site or a layout. Use its **Profile scope** setting to override the broader setting only where necessary. A page type's settings can turn above-the-fold CSS off for every page of that type. Pages have no Critical CSS settings of their own; settings saved on a page in an earlier release still apply.
 
 Leave the scope blank to inherit the next broader setting. The tab shows whether a scope is explicit or inherited.
 
@@ -41,5 +37,5 @@ Keep the scheduler running. The daily `capell:frontend-optimizer:prune-profiles`
 
 - Generated artifacts are refreshed automatically as needed; there is no manual "clear optimised files" control.
 - Changes to the relevant page, layout, site, theme, asset graph, coverage, or extraction settings create a new artifact identity. The old artifact is retained until pruning rather than being overwritten in place.
-- Turn Critical CSS off for a page only when you have verified that its generated output is unsuitable. The full stylesheet remains the fallback.
+- Turn Critical CSS off for a page type only when you have verified that its generated output is unsuitable. The full stylesheet remains the fallback.
 - This package optimises delivery; it does not replace the normal cache controls available elsewhere in Capell.

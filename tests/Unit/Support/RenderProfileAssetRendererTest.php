@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Capell\Core\Actions\Security\ResolveCspHashSourcesAction;
+use Capell\Core\Support\Security\CspHashSource;
 use Capell\Frontend\Support\Assets\StylesheetRecoveryRenderer;
 use Capell\FrontendOptimizer\Actions\PersistRenderProfileAction;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactStateAction;
@@ -16,6 +18,7 @@ use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Support\CriticalCssInlineFormatter;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
+use Capell\FrontendOptimizer\Support\DeferredStylesheetScript;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Capell\FrontendOptimizer\Support\RenderProfileAssetRenderer;
 use Illuminate\Support\Facades\Cache;
@@ -70,6 +73,29 @@ it('renders only profile assets and inline critical css when available', functio
         ->and($html)->not->toContain('capell')
         ->and($html)->not->toContain('editor')
         ->and($html)->not->toContain('signed');
+});
+
+it('applies preload-strategy stylesheets with the hashed runtime script instead of an onload handler', function (): void {
+    Storage::fake('local');
+
+    $profile = PersistRenderProfileAction::run(ResolveRenderProfileAction::run(
+        scope: OptimizationScope::Layout,
+        context: ['layout' => 'landing'],
+        assetSets: [FrontendAssetSet::make()->css('carousel', '/build/carousel.css', AssetLoadingStrategy::Preload)],
+    ));
+    $profile->forceFill([
+        'critical_css_path' => 'capell/frontend-optimizer/critical-css/test.css',
+        'status' => OptimizationStatus::Generated->value,
+    ])->save();
+
+    putValidCriticalCss('capell/frontend-optimizer/critical-css/test.css', '.hero { display: grid; }', ['/build/carousel.css']);
+
+    $html = resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml();
+
+    expect($html)->toContain('<link rel="preload" as="style" href="/build/carousel.css" data-deferred-stylesheet>')
+        ->and($html)->not->toContain('onload=')
+        ->and($html)->toContain('<script data-deferred-stylesheets-runtime>' . DeferredStylesheetScript::CONTENT . '</script>')
+        ->and(ResolveCspHashSourcesAction::run()->script)->toContain(CspHashSource::forContent(DeferredStylesheetScript::CONTENT));
 });
 
 it('inlines a validated truncated artifact while reporting its degraded state', function (): void {

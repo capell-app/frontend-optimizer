@@ -113,9 +113,9 @@ Site-wide artifacts inspect all same-origin readable stylesheets across their co
 
 ## Scope And Coverage
 
-The default scope is the current page URL. Overrides inherit in this order: page, layout, site, global settings. The admin editor shows whether a value is explicit or inherited. Site-wide coverage is available explicitly and cached briefly so public requests do not repeatedly hydrate the full site catalogue.
+The default scope is the current page URL. Overrides inherit in this order: layout, site, global settings. A page scope saved in an earlier release, when pages had their own Critical CSS settings, still comes first. The admin editor shows whether a value is explicit or inherited. Site-wide coverage is available explicitly and cached briefly so public requests do not repeatedly hydrate the full site catalogue.
 
-For a site artifact, Capell chooses one enabled public URL for each distinct page-type/layout render shape. Selection is deterministic by ID, but a page can be marked as the preferred canonical coverage page. A page can also be marked unique so it is always included, or disabled so it stays on blocking CSS. Draft, redirect, gated, preview, query-string, and personalized responses are not accepted as generation targets; redirects and unsuccessful responses fail safely and retain blocking CSS.
+For a site artifact, Capell chooses one enabled public URL for each distinct page-type/layout render shape. Selection is deterministic by ID. A page marked in an earlier release as the preferred canonical coverage page, as unique so it is always included, or as disabled so it stays on blocking CSS keeps that marking; pages can no longer be marked in the admin. A page type can still be switched off. Draft, redirect, gated, preview, query-string, and personalized responses are not accepted as generation targets; redirects and unsuccessful responses fail safely and retain blocking CSS.
 
 ## Fallbacks And Failures
 

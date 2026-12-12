@@ -10,6 +10,7 @@ use Capell\Admin\Filament\Components\Forms\ComponentSelect;
 use Capell\Admin\Filament\Configurators\Blueprints\PageBlueprintConfigurator;
 use Capell\Core\Enums\ComponentTypeEnum;
 use Capell\Core\Models\Blueprint;
+use Capell\FrontendOptimizer\Support\CriticalCssEditors;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
@@ -47,8 +48,11 @@ final class FrontendOptimizerPageTypeConfigurator extends PageBlueprintConfigura
                     ->schema([
                         Checkbox::make('disable_visit_logs')
                             ->label(__('capell-admin::form.disable_visit_logs')),
-                        Checkbox::make('frontend_optimizer.disable_critical_css')
-                            ->label(__('capell-frontend-optimizer::settings.disable_critical_css')),
+                        // Developers only; anyone else saves the stored choice unchanged.
+                        CriticalCssEditors::allows()
+                            ? Checkbox::make('frontend_optimizer.disable_critical_css')
+                                ->label(__('capell-frontend-optimizer::settings.disable_critical_css'))
+                            : CriticalCssEditors::keepStored('frontend_optimizer.disable_critical_css', 'frontend_optimizer.disable_critical_css'),
                         Checkbox::make('accessible')
                             ->label(__('capell-admin::form.accessible'))
                             ->helperText(__('capell-admin::generic.page_accessible_info'))

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Capell\Core\Actions\Security\ResolveCspHashSourcesAction;
+use Capell\Core\Support\Security\CspHashSource;
 use Capell\FrontendOptimizer\Actions\RenderRouteOptimizedAssetsAction;
 use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Data\RouteRenderShapeData;
@@ -70,7 +72,7 @@ it('falls back for authenticated requests without selecting or inlining a route 
     $html = RenderRouteOptimizedAssetsAction::run('resources/css/marketplace.css');
 
     expect($html)->toBe('<link rel="stylesheet" href="https://example.test/build/assets/marketplace-abc123.css">')
-        ->and($html)->not->toContain('data-critical-css', 'data-deferred-stylesheet')
+        ->and($html)->not->toContain('data-critical-css')->not->toContain('data-deferred-stylesheet')
         ->and(FrontendRenderProfile::query()->count())->toBe(0);
 });
 
@@ -120,6 +122,10 @@ it('renders inline critical css and defers the route stylesheet after artifact g
     expect($html)->toContain('<style data-critical-css data-critical-css-digest=')
         ->and($html)->toContain('data-deferred-stylesheet')
         ->and($html)->toContain('<noscript><link rel="stylesheet"')
+        // A hash-based CSP refuses inline event handlers, so the deferred stylesheet is applied by
+        // one fixed inline script whose hash the CSP hash registry offers.
+        ->and($html)->not->toContain('onload=')
+        ->and(ResolveCspHashSourcesAction::run()->script)->toContain(CspHashSource::forContent(deferredStylesheetScriptBody((string) $html)))
         ->and($html)->not->toContain(PHP_EOL . '<link rel="stylesheet" href="https://example.test/build/assets/marketplace-abc123.css">');
 });
 
@@ -154,4 +160,11 @@ function routeOptimizerRequest(string $url): void
     $router = Mockery::mock(Router::class);
     $router->shouldReceive('currentRouteName')->andReturn('marketplace.browse');
     app()->instance(Router::class, $router);
+}
+
+function deferredStylesheetScriptBody(string $html): string
+{
+    preg_match('/<script data-deferred-stylesheets-runtime>(.*?)<\/script>/s', $html, $matches);
+
+    return $matches[1] ?? '';
 }

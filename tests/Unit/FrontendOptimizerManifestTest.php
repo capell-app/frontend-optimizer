@@ -15,7 +15,6 @@ use Capell\FrontendOptimizer\Console\Commands\StatusCriticalCssArtifactsCommand;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Filament\Configurators\Types\FrontendOptimizerPageTypeConfigurator;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExtender;
-use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerPageSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerSiteSchemaExtender;
 use Capell\FrontendOptimizer\Health\FrontendOptimizerHealthCheck;
 use Capell\FrontendOptimizer\Manifest\FrontendOptimizerConfiguratorContribution;
@@ -162,7 +161,6 @@ it('declares shipped admin configurator and operational contribution metadata', 
             'type' => 'schema-extender',
             'class' => FrontendOptimizerSchemaExtendersContribution::class,
             'extenderClasses' => [
-                FrontendOptimizerPageSchemaExtender::class,
                 FrontendOptimizerLayoutSchemaExtender::class,
                 FrontendOptimizerSiteSchemaExtender::class,
             ],

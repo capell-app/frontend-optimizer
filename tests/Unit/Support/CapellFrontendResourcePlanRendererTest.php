@@ -60,7 +60,7 @@ it('builds an optimizer profile directly from the typed resource plan', function
 
     expect($rendered->headHtml)->toContain('critical-css-navigation.js')
         ->and($rendered->bodyEndHtml)->toContain('runtime.js')
-        ->and($rendered->headHtml . $rendered->bodyEndHtml)->not->toContain('capell-app/theme-foundation', ':runtime', ':style')
+        ->and($rendered->headHtml . $rendered->bodyEndHtml)->not->toContain('capell-app/theme-foundation')->not->toContain(':runtime')->not->toMatch('/:style\b/')
         ->and(data_get($profile->signature, 'context.frontend_resource_plan'))->toBe($plan->fingerprint)
         ->and($foundationStyle['package_name'] ?? null)
         ->toBe('capell-app/theme-foundation');
