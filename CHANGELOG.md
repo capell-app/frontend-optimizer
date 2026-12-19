@@ -4,6 +4,7 @@ All notable changes to `capell-app/frontend-optimizer` will be documented in thi
 
 ## Unreleased
 
+- The page type form's **Frontend** tab shows Core's **Page form shows** setting in place of the old **Allow editors to change layouts** switch, so a site with Frontend Optimizer offers the same three choices as one without it. Needs Core 1.0.95 or later.
 - A batch of critical CSS promotions now invalidates the site-wide output cache once instead of once per artifact. After a deployment that generated 113 artifacts, every cached page was marked stale 113 times and the stale queue never drained. The invalidation is queued on the generation queue and waits while generation is still queued or running, for at most `capell-frontend-optimizer.critical_css_invalidation.max_wait_seconds` (900).
 - The page editor no longer has a Critical CSS tab. Critical CSS is set on sites, layouts and page types only. Settings saved on a page in an earlier release (profile scope, canonical coverage page, always include, disable) are kept and still apply, but can no longer be changed in the admin.
 - The scheduled status command no longer exits 1 while a release's new critical CSS artifacts are still being generated. An artifact that is missing or stale, never generated, has retries left and was created within the awaiting-first-render grace window is reported as `generation_pending` (a warning); older, exhausted, previously generated and invalid-output artifacts still fail.

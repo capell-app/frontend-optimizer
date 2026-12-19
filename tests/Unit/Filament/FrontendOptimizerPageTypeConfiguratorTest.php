@@ -54,7 +54,7 @@ it('adds critical css controls to the page type frontend tab for someone with de
         'listable',
         'sitemap',
         'with_next_prev',
-        'layout_editable',
+        'editing_mode',
     );
 });
 

@@ -10,7 +10,7 @@
     "description": "Builds the styles needed for the top of each page in a background browser and inlines them, loading the full stylesheet afterwards.",
     "product": {
         "group": "Capell Operations",
-        "tier": "premium",
+        "tier": "free",
         "bundle": "operations"
     },
     "namespace": "Capell\\FrontendOptimizer",
@@ -227,10 +227,10 @@
         }
     ],
     "commercial": {
-        "proposedLicense": "paid",
+        "proposedLicense": "free",
         "requestedCertification": "first-party",
-        "supportPolicy": "priority",
-        "privateDocsRequested": true
+        "supportPolicy": "capell-first-party",
+        "privateDocsRequested": false
     },
     "marketplace": {
         "summary": "Each page carries the styles for its first screen, chosen by site, layout or page, and any one page can switch them off.",
