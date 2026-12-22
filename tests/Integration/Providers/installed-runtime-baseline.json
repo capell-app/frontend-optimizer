@@ -5,9 +5,9 @@
         "default": {
             "source": {
                 "ref": "HEAD",
-                "commit": "141483a6ab6446a21dd247fd4017fa57803dd9a8",
+                "commit": "a4f24aceba8af2d32c77023b448e4261a22f61a4",
                 "providers": {
-                    "Providers/FrontendOptimizerServiceProvider.php": "121e684a26abf07ce271a06836d1fabf36d66b77633d13580119512a87a7267a",
+                    "Providers/FrontendOptimizerServiceProvider.php": "17fb9174f448dc18f9f661b3e30f842fd8066458acc30fcc2dfd981f82112ddb",
                     "Providers/MigrationMetadataServiceProvider.php": "7f02be22e3b55fa8ebff3d9fc92a08440a825fdb1328274a4f8150489849bd1d"
                 },
                 "configure": null
@@ -109,6 +109,7 @@
                         "images.widths": [320, 640, 960, 1280, 1600],
                         "paths": "<path>",
                         "playwright.allow_private_network_targets": false,
+                        "playwright.blocked_request_paths": "<path>",
                         "playwright.browsers_path": "<path>",
                         "playwright.capture_concurrency": 4,
                         "playwright.navigation_timeout": 60,
@@ -119,6 +120,7 @@
                         "playwright.private_request_origin": null,
                         "playwright.private_target_address": null,
                         "playwright.private_target_scheme": null,
+                        "playwright.reuse_worker": true,
                         "playwright.script": null,
                         "playwright.target_headers": [],
                         "playwright.timeout": 120,
@@ -136,6 +138,8 @@
                                 "width": 1440
                             }
                         ],
+                        "playwright.worker_idle_seconds": 60,
+                        "playwright.worker_max_jobs": 50,
                         "pruning.failed_retention_hours": 24,
                         "queue": "default",
                         "release.identity": null,
@@ -190,6 +194,7 @@
                     "capell-frontend-optimizer.paths.manifests",
                     "capell-frontend-optimizer.playwright",
                     "capell-frontend-optimizer.playwright.allow_private_network_targets",
+                    "capell-frontend-optimizer.playwright.blocked_request_paths",
                     "capell-frontend-optimizer.playwright.browsers_path",
                     "capell-frontend-optimizer.playwright.capture_concurrency",
                     "capell-frontend-optimizer.playwright.navigation_timeout",
@@ -201,6 +206,7 @@
                     "capell-frontend-optimizer.playwright.private_request_origin",
                     "capell-frontend-optimizer.playwright.private_target_address",
                     "capell-frontend-optimizer.playwright.private_target_scheme",
+                    "capell-frontend-optimizer.playwright.reuse_worker",
                     "capell-frontend-optimizer.playwright.script",
                     "capell-frontend-optimizer.playwright.target_headers",
                     "capell-frontend-optimizer.playwright.timeout",
@@ -214,6 +220,8 @@
                     "capell-frontend-optimizer.playwright.viewports.2",
                     "capell-frontend-optimizer.playwright.viewports.2.height",
                     "capell-frontend-optimizer.playwright.viewports.2.width",
+                    "capell-frontend-optimizer.playwright.worker_idle_seconds",
+                    "capell-frontend-optimizer.playwright.worker_max_jobs",
                     "capell-frontend-optimizer.pruning",
                     "capell-frontend-optimizer.pruning.failed_retention_hours",
                     "capell-frontend-optimizer.queue",
@@ -243,6 +251,9 @@
                     ],
                     "Capell\\Frontend\\Events\\FrontendContextResolved": [
                         "Capell\\FrontendOptimizer\\Listeners\\CaptureCriticalCssPageTypeOptOut"
+                    ],
+                    "Illuminate\\Queue\\Events\\Looping": [
+                        "Capell\\FrontendOptimizer\\Listeners\\ReapCriticalCssGeneratorWorker"
                     ]
                 },
                 "listeners-positions": {
@@ -496,6 +507,7 @@
                         "images.widths": [320, 640, 960, 1280, 1600],
                         "paths": "<path>",
                         "playwright.allow_private_network_targets": false,
+                        "playwright.blocked_request_paths": "<path>",
                         "playwright.browsers_path": "<path>",
                         "playwright.capture_concurrency": 4,
                         "playwright.navigation_timeout": 60,
@@ -506,6 +518,7 @@
                         "playwright.private_request_origin": null,
                         "playwright.private_target_address": null,
                         "playwright.private_target_scheme": null,
+                        "playwright.reuse_worker": true,
                         "playwright.script": null,
                         "playwright.target_headers": [],
                         "playwright.timeout": 120,
@@ -523,6 +536,8 @@
                                 "width": 1440
                             }
                         ],
+                        "playwright.worker_idle_seconds": 60,
+                        "playwright.worker_max_jobs": 50,
                         "pruning.failed_retention_hours": 24,
                         "queue": "default",
                         "release.identity": null,
@@ -577,6 +592,7 @@
                     "capell-frontend-optimizer.paths.manifests",
                     "capell-frontend-optimizer.playwright",
                     "capell-frontend-optimizer.playwright.allow_private_network_targets",
+                    "capell-frontend-optimizer.playwright.blocked_request_paths",
                     "capell-frontend-optimizer.playwright.browsers_path",
                     "capell-frontend-optimizer.playwright.capture_concurrency",
                     "capell-frontend-optimizer.playwright.navigation_timeout",
@@ -588,6 +604,7 @@
                     "capell-frontend-optimizer.playwright.private_request_origin",
                     "capell-frontend-optimizer.playwright.private_target_address",
                     "capell-frontend-optimizer.playwright.private_target_scheme",
+                    "capell-frontend-optimizer.playwright.reuse_worker",
                     "capell-frontend-optimizer.playwright.script",
                     "capell-frontend-optimizer.playwright.target_headers",
                     "capell-frontend-optimizer.playwright.timeout",
@@ -601,6 +618,8 @@
                     "capell-frontend-optimizer.playwright.viewports.2",
                     "capell-frontend-optimizer.playwright.viewports.2.height",
                     "capell-frontend-optimizer.playwright.viewports.2.width",
+                    "capell-frontend-optimizer.playwright.worker_idle_seconds",
+                    "capell-frontend-optimizer.playwright.worker_max_jobs",
                     "capell-frontend-optimizer.pruning",
                     "capell-frontend-optimizer.pruning.failed_retention_hours",
                     "capell-frontend-optimizer.queue",
@@ -623,6 +642,9 @@
                 "listeners": {
                     "Capell\\Frontend\\Events\\FrontendContextResolved": [
                         "Capell\\FrontendOptimizer\\Listeners\\CaptureCriticalCssPageTypeOptOut"
+                    ],
+                    "Illuminate\\Queue\\Events\\Looping": [
+                        "Capell\\FrontendOptimizer\\Listeners\\ReapCriticalCssGeneratorWorker"
                     ]
                 },
                 "listeners-positions": {

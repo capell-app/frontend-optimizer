@@ -10,6 +10,7 @@ use Capell\FrontendOptimizer\Exceptions\CriticalCssGeneratorBusyException;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendOptimizationRun;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
+use Capell\FrontendOptimizer\Support\CriticalCssFailureRedactor;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -177,10 +178,6 @@ class GenerateCriticalCssAction
 
     private function redactFailureMessage(string $message): string
     {
-        $redacted = preg_replace('/https?:\/\/[^\s]+/i', '[redacted-url]', $message) ?? 'Critical CSS generation failed.';
-        $redacted = preg_replace('/\b(authorization|cookie|key|secret|token)\s*[=:]\s*[^\s,;]+/i', '$1=[redacted]', $redacted) ?? $redacted;
-        $redacted = preg_replace('/\b(Bearer|Basic)\s+[^\s,;]+/i', '$1 [redacted]', $redacted) ?? $redacted;
-
-        return mb_substr($redacted, 0, 500);
+        return mb_substr(resolve(CriticalCssFailureRedactor::class)->redact($message), 0, 500);
     }
 }

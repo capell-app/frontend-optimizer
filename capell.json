@@ -173,7 +173,8 @@
                 "Capell\\FrontendOptimizer\\Actions\\GenerateCriticalCssAction",
                 "Capell\\FrontendOptimizer\\Actions\\GenerateCriticalCssArtifactsAction",
                 "Capell\\FrontendOptimizer\\Jobs\\GenerateCriticalCssJob",
-                "Capell\\FrontendOptimizer\\Support\\CriticalCssFailureRedactor"
+                "Capell\\FrontendOptimizer\\Support\\CriticalCssFailureRedactor",
+                "Capell\\FrontendOptimizer\\Support\\PlaywrightCriticalCssGenerator"
             ],
             "plaintextJustifications": []
         },

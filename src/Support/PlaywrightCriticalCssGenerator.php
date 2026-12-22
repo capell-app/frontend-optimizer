@@ -16,6 +16,7 @@ use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Illuminate\Contracts\Filesystem\Factory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\Process\Process;
@@ -28,11 +29,16 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
      */
     private const int UNREACHABLE_TARGET_EXIT_CODE = 65;
 
+    private readonly CriticalCssGeneratorWorker $worker;
+
     public function __construct(
         private readonly Factory $filesystems,
         private readonly CriticalCssSettings $criticalCssSettings,
         private readonly CriticalCssInlineFormatter $criticalCssInlineFormatter,
-    ) {}
+        ?CriticalCssGeneratorWorker $worker = null,
+    ) {
+        $this->worker = $worker ?? new CriticalCssGeneratorWorker;
+    }
 
     public function generate(FrontendCriticalCssArtifact $artifact): string
     {
@@ -53,6 +59,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             'capture_concurrency' => $captureConcurrency,
             'color_schemes' => ['light', 'dark'],
             'asset_origins' => $assetOrigins,
+            'blocked_request_paths' => $this->blockedRequestPaths(),
             'eligible_stylesheet_paths' => $this->eligibleStylesheetPaths($artifact),
             'ignore_https_errors' => config('capell-frontend-optimizer.playwright.allow_private_network_targets') === true,
             'inline_css_overhead_bytes' => strlen($this->criticalCssInlineFormatter->format('')),
@@ -72,6 +79,44 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         $nodeBinary = is_string($configuredNodeBinary) && $configuredNodeBinary !== ''
             ? $configuredNodeBinary
             : 'node';
+        // Room for every capture wave to use each navigation attempt and its backoff, so
+        // the generator's own retry runs before the process is killed.
+        $timeoutSeconds = (float) $this->criticalCssSettings->generationRunSeconds(count($targets));
+        $startedAt = microtime(true);
+
+        if ($this->usesWorker()) {
+            $result = $this->worker->run(
+                [$nodeBinary, $this->scriptPath()],
+                [
+                    ...$this->playwrightEnvironment() ?? [],
+                    'CAPELL_FRONTEND_OPTIMIZER_WORKER_IDLE_SECONDS' => (string) $this->workerIdleSeconds(),
+                ],
+                $localDisk->path($payloadPath),
+                $localDisk->path($criticalCssPath),
+                $timeoutSeconds,
+                $this->workerMaxJobs(),
+            );
+
+            if (! $result->workerExited) {
+                if (! $result->successful) {
+                    $message = $result->message !== '' ? $result->message : 'Playwright critical CSS generation failed.';
+
+                    throw_if($result->unreachable, UnreachableCriticalCssTargetException::class, $message);
+
+                    throw new RuntimeException($message);
+                }
+
+                return $this->validatedOutput($artifact, $localDisk, $criticalCssPath);
+            }
+
+            // The worker ended without answering (it crashed, or idled out as the job
+            // arrived). A single run in the time that is left settles this artifact.
+            Log::warning('The critical CSS generator worker ended without answering; running this artifact once on its own.', [
+                'reason' => $result->message === '' ? 'It printed nothing.' : resolve(CriticalCssFailureRedactor::class)->redact($result->message),
+            ]);
+            $timeoutSeconds = max(1.0, $timeoutSeconds - (microtime(true) - $startedAt));
+        }
+
         $process = new Process(
             [
                 $nodeBinary,
@@ -81,9 +126,7 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             ],
             env: $this->playwrightEnvironment(),
         );
-        // Room for every capture wave to use each navigation attempt and its backoff, so
-        // the generator's own retry runs before the process is killed.
-        $process->setTimeout((float) $this->criticalCssSettings->generationRunSeconds(count($targets)));
+        $process->setTimeout($timeoutSeconds);
         $process->run();
 
         if (! $process->isSuccessful()) {
@@ -99,15 +142,16 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
             throw new RuntimeException($message);
         }
 
-        throw_unless($localDisk->exists($criticalCssPath), RuntimeException::class, 'Playwright critical CSS generation did not create an output file.');
-        throw_if(trim((string) $localDisk->get($criticalCssPath)) === '', RuntimeException::class, 'Playwright critical CSS generation created an empty output file.');
-        throw_unless(
-            resolve(CriticalCssArtifactValidator::class)->validates($criticalCssPath, $this->eligibleStylesheetPaths($artifact)),
-            RuntimeException::class,
-            'Playwright critical CSS generation created an invalid capture artifact.',
-        );
+        return $this->validatedOutput($artifact, $localDisk, $criticalCssPath);
+    }
 
-        return $criticalCssPath;
+    /**
+     * Called between queue jobs: collects a worker that idled out, so no defunct
+     * process outlives it.
+     */
+    public function reapIdleWorker(): void
+    {
+        $this->worker->reap();
     }
 
     /** @return array{url: string, host: string, address: string, request_url?: string, headers?: array<string, string>} */
@@ -200,6 +244,19 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         }
 
         return $target;
+    }
+
+    private function validatedOutput(FrontendCriticalCssArtifact $artifact, FilesystemAdapter $localDisk, string $criticalCssPath): string
+    {
+        throw_unless($localDisk->exists($criticalCssPath), RuntimeException::class, 'Playwright critical CSS generation did not create an output file.');
+        throw_if(trim((string) $localDisk->get($criticalCssPath)) === '', RuntimeException::class, 'Playwright critical CSS generation created an empty output file.');
+        throw_unless(
+            resolve(CriticalCssArtifactValidator::class)->validates($criticalCssPath, $this->eligibleStylesheetPaths($artifact)),
+            RuntimeException::class,
+            'Playwright critical CSS generation created an invalid capture artifact.',
+        );
+
+        return $criticalCssPath;
     }
 
     /** @return array<string, string>|null */
@@ -342,6 +399,49 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
         $value = config($key, $default);
 
         return is_string($value) ? $value : $default;
+    }
+
+    /**
+     * A custom script keeps the single-run contract: only the bundled generator
+     * understands the worker protocol.
+     */
+    private function usesWorker(): bool
+    {
+        $configuredPath = config('capell-frontend-optimizer.playwright.script');
+
+        return filter_var(config('capell-frontend-optimizer.playwright.reuse_worker', true), FILTER_VALIDATE_BOOL)
+            && (! is_string($configuredPath) || $configuredPath === '');
+    }
+
+    private function workerIdleSeconds(): int
+    {
+        $configured = filter_var(config('capell-frontend-optimizer.playwright.worker_idle_seconds', 60), FILTER_VALIDATE_INT);
+
+        return is_int($configured) && $configured > 0 ? $configured : 60;
+    }
+
+    /** Jobs one worker takes before a fresh one replaces it; 0 keeps it until it idles out. */
+    private function workerMaxJobs(): int
+    {
+        $configured = filter_var(config('capell-frontend-optimizer.playwright.worker_max_jobs', 50), FILTER_VALIDATE_INT);
+
+        return is_int($configured) && $configured >= 0 ? $configured : 50;
+    }
+
+    /**
+     * Path patterns (`*` matches anything) a capture never requests, because a
+     * GET to them has side effects such as starting a session or setting a cookie.
+     * Packages declare their own in the config; the generator adds none.
+     *
+     * @return list<string>
+     */
+    private function blockedRequestPaths(): array
+    {
+        $configured = config('capell-frontend-optimizer.playwright.blocked_request_paths', []);
+
+        return is_array($configured)
+            ? array_values(array_unique(array_filter($configured, static fn (mixed $path): bool => is_string($path) && $path !== '')))
+            : [];
     }
 
     private function scriptPath(): string

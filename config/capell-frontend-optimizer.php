@@ -74,6 +74,18 @@ return [
         // Loopback origin that reaches this host's origin renderer directly.
         'private_request_origin' => Env::get('CAPELL_FRONTEND_OPTIMIZER_PRIVATE_REQUEST_ORIGIN'),
         'capture_concurrency' => Env::get('CAPELL_FRONTEND_OPTIMIZER_CAPTURE_CONCURRENCY', 4),
+        // Keep one generator process (and its browser) between artifacts in the same PHP
+        // process, so a batch starts Node and Chromium once. Applies to the bundled script.
+        'reuse_worker' => Env::get('CAPELL_FRONTEND_OPTIMIZER_REUSE_WORKER', true),
+        // Seconds an unused worker keeps its browser before it exits.
+        'worker_idle_seconds' => Env::get('CAPELL_FRONTEND_OPTIMIZER_WORKER_IDLE_SECONDS', 60),
+        // Jobs one worker takes before a fresh one replaces it, which caps the memory Node
+        // and Chromium grow over a long run. 0 keeps a worker until it idles out.
+        'worker_max_jobs' => Env::get('CAPELL_FRONTEND_OPTIMIZER_WORKER_MAX_JOBS', 50),
+        // URL path patterns a capture never requests (`*` matches anything), for GETs that
+        // have side effects such as starting a session or setting a cookie. A package whose
+        // pages call one adds it here; the optimizer ships none.
+        'blocked_request_paths' => [],
         'target_headers' => (static function (): array {
             $raw = Env::get('CAPELL_FRONTEND_OPTIMIZER_TARGET_HEADERS_JSON');
 

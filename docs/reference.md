@@ -69,6 +69,7 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 ### Listeners
 
 - `CaptureCriticalCssPageTypeOptOut`
+- `ReapCriticalCssGeneratorWorker`
 
 ### Actions
 

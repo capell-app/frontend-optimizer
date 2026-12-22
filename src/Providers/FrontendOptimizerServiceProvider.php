@@ -31,6 +31,7 @@ use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerLayoutSchemaExt
 use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerSiteSchemaExtender;
 use Capell\FrontendOptimizer\Filament\Settings\FrontendOptimizerSettingsSchema;
 use Capell\FrontendOptimizer\Listeners\CaptureCriticalCssPageTypeOptOut;
+use Capell\FrontendOptimizer\Listeners\ReapCriticalCssGeneratorWorker;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
@@ -43,6 +44,7 @@ use Capell\FrontendOptimizer\Support\RetiredBuildAssetDetector;
 use Capell\FrontendOptimizer\View\Components\OptimizedAssets;
 use Filament\Facades\Filament;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Override;
@@ -91,6 +93,7 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
         Blade::component(OptimizedAssets::class, 'frontend-optimizer::optimized-assets');
 
         Event::listen(FrontendContextResolved::class, CaptureCriticalCssPageTypeOptOut::class);
+        Event::listen(Looping::class, ReapCriticalCssGeneratorWorker::class);
 
     }
 

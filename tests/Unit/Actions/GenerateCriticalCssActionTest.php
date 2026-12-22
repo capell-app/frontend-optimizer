@@ -254,7 +254,7 @@ it('marks generation failed when regenerated html cannot be invalidated', functi
         ->and($profile->refresh()->status)->toBe(OptimizationStatus::Failed->value);
 });
 
-it('redacts browser failure URLs and credentials before persisting a run message', function (): void {
+it('redacts browser failure URLs and credentials before persisting a run message', function (string $failure, array $leaks): void {
     $artifact = criticalCssArtifact('profile-redacted-failure');
     $profile = FrontendRenderProfile::query()->create([
         'critical_css_artifact_id' => $artifact->getKey(),
@@ -264,13 +264,15 @@ it('redacts browser failure URLs and credentials before persisting a run message
         'signature' => ['assets' => []],
         'status' => OptimizationStatus::Pending->value,
     ]);
-    $generator = new class implements CriticalCssGenerator
+    $generator = new readonly class($failure) implements CriticalCssGenerator
     {
+        public function __construct(private string $failure) {}
+
         public function generate(FrontendCriticalCssArtifact $artifact): string
         {
             unset($artifact);
 
-            throw new RuntimeException('Failed https://example.test/path?token=secret-token authorization=BearerSecret');
+            throw new RuntimeException($this->failure);
         }
     };
 
@@ -281,11 +283,15 @@ it('redacts browser failure URLs and credentials before persisting a run message
 
     $message = $profile->runs()->sole()->message;
 
-    expect($message)->toContain('[redacted-url]')
-        ->and($message)->toContain('authorization=[redacted]')
-        ->and($message)->not->toContain('secret-token')
-        ->and($message)->not->toContain('BearerSecret');
-});
+    foreach ($leaks as $leak) {
+        expect($message)->not->toContain($leak);
+    }
+})->with([
+    'url and key pairs' => ['Failed https://example.test/path?token=secret-token authorization=BearerSecret', ['secret-token', 'BearerSecret', 'example.test']],
+    'cookie header' => ["Request failed\nCookie: session=abc123; theme=dark", ['abc123']],
+    'quoted client secret' => ['Worker said {"client_secret": "s3cr3t-value"}', ['s3cr3t-value']],
+    'scheme-less private host' => ['connect ECONNREFUSED intranet.example.test:8443/admin?x=1', ['intranet.example.test', '8443']],
+]);
 
 it('does not rerun a critical css job for a profile that already has generated css', function (): void {
     Storage::fake('local');
@@ -419,6 +425,7 @@ it('holds the browser and the artifact for as long as the saved timeout and ever
     // longer saved timeout or several capture waves outlived it and a second browser started.
     $settings = new ReflectionClass(FrontendOptimizerSettings::class)->newInstanceWithoutConstructor();
     $settings->playwright_timeout = $savedTimeout;
+
     app()->instance(FrontendOptimizerSettings::class, $settings);
     config()->set('capell-frontend-optimizer.playwright.timeout', 15);
     config()->set('capell-frontend-optimizer.playwright.navigation_timeout', $navigationTimeout);
@@ -548,10 +555,10 @@ it('redacts provider failures before encrypted persistence and queue serializati
     $artifactKey = $artifact->getKey();
     throw_unless(is_numeric($profileKey) && is_numeric($artifactKey), RuntimeException::class, 'Expected numeric critical CSS keys.');
 
-    expect($run->message)->toContain('[redacted-url]')
+    expect($run->message)->toContain('[url redacted]')
         ->not->toContain('url-secret')
         ->not->toContain('bearer-secret')
-        ->and(is_string($rawMessage) ? $rawMessage : '')->not->toContain('[redacted-url]')
+        ->and(is_string($rawMessage) ? $rawMessage : '')->not->toContain('[url redacted]')
         ->and(serialize(new GenerateCriticalCssJob((int) $artifactKey, (int) $profileKey)))
         ->not->toContain('url-secret');
 });
