@@ -19,6 +19,7 @@ use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Support\ViteCssBundle;
 use Capell\FrontendOptimizer\Tests\Fixtures\StaticRouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Tests\Fixtures\StaticViteCssBundle;
+use Capell\Tests\Support\LaravelDefaultCache;
 use Illuminate\Support\Facades\Cache;
 
 it('selects one canonical public URL per render shape plus explicitly unique pages', function (): void {
@@ -78,6 +79,34 @@ it('selects one canonical public URL per render shape plus explicitly unique pag
         'https://example.test/campaign',
         'https://example.test/pricing',
     ])->and($coverage->fingerprint)->toHaveCount(3);
+});
+
+it('covers a site that still has addresses of an uninstalled extension', function (): void {
+    $language = Language::factory()->create();
+    $theme = Theme::factory()->create();
+    $site = Site::factory()->language($language)->theme($theme)->create();
+    SiteDomain::factory()->default()->site($site)->language($language)->create(['domain' => 'example.test', 'scheme' => 'https']);
+    $layout = Layout::factory()->site($site)->create();
+    $home = Page::factory()->site($site)->layout($layout)->create();
+    $leftBehind = Page::factory()->site($site)->layout($layout)->create();
+    PageUrl::factory()->site($site)->language($language)->page($home)->create(['url' => '/welcome']);
+    $address = PageUrl::factory()->site($site)->language($language)->page($leftBehind)->create(['url' => '/blog/hello']);
+    PageUrl::query()->whereKey($address->getKey())->update(['pageable_type' => 'record_of_an_uninstalled_extension']);
+
+    $coverage = ResolveCriticalCssCoverageAction::run(
+        new FrontendResourceContextData(
+            page: $home,
+            site: $site,
+            language: $language,
+            layout: $layout,
+            theme: $theme,
+            runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
+        ),
+        OptimizationScope::Site,
+        'https://example.test/welcome',
+    );
+
+    expect($coverage->urls)->toBe(['https://example.test/welcome']);
 });
 
 it('uses only the current URL outside site scope', function (): void {
@@ -327,4 +356,33 @@ it('uses each page URL registered domain and caches site coverage', function ():
         'https://example.fr/a-propos',
         'https://example.test/en/about',
     ])->and($cached->toArray())->toBe($first->toArray());
+});
+
+it('resolves site coverage again from a cache that keeps no objects', function (): void {
+    LaravelDefaultCache::use();
+    $language = Language::factory()->create();
+    $site = Site::factory()->language($language)->create();
+    SiteDomain::factory()->site($site)->language($language)->create([
+        'default' => true, 'domain' => 'example.test', 'path' => null, 'scheme' => 'https', 'status' => true,
+    ]);
+    $layout = Layout::factory()->site($site)->create();
+    $home = Page::factory()->site($site)->layout($layout)->create();
+    PageUrl::factory()->site($site)->language($language)->page($home)->create(['url' => '/']);
+    $resolve = fn (): mixed => ResolveCriticalCssCoverageAction::run(
+        new FrontendResourceContextData(
+            page: $home,
+            site: $site,
+            language: $language,
+            layout: $layout,
+            theme: null,
+            runtime: FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly),
+        ),
+        OptimizationScope::Site,
+        'https://example.test',
+    );
+
+    $first = $resolve();
+
+    expect($first->urls)->not->toBeEmpty()
+        ->and($resolve())->toEqual($first);
 });

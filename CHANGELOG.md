@@ -4,6 +4,8 @@ All notable changes to `capell-app/frontend-optimizer` will be documented in thi
 
 ## Unreleased
 
+- Critical CSS for a whole site, and the clean-up of old render profiles, keep working after an extension with its own pages is uninstalled.
+- Critical CSS for a whole site no longer fails the second time its pages are looked up within a minute under Laravel's default cache setting (`cache.serializable_classes` set to `false`).
 - A failed critical CSS capture no longer leaves secrets in its run message, log line or queued job. Addresses with any scheme (`ws://`, `wss://`) or none (`host/path`, `host:8443`, `//host/path`), `Cookie`, `Set-Cookie` and `Authorization` headers, and values under keys such as `access_token`, `client_secret`, `signature` and `cookie`, quoted or not, are replaced with `[redacted]`.
 - The critical CSS generator worker is now tidier. When it ends without answering, the reason (Node's output, redacted) is logged once before the artifact is generated in a single run. A worker that idled out is collected when the queue worker next loops, so no defunct Node process stays behind. A worker is replaced after `capell-frontend-optimizer.playwright.worker_max_jobs` jobs (`CAPELL_FRONTEND_OPTIMIZER_WORKER_MAX_JOBS`, default `50`; `0` never recycles) to cap Node's memory growth. A worker that outlasts its time limit now says how long the limit was.
 - Captures never request the paths listed in `capell-frontend-optimizer.playwright.blocked_request_paths` (`*` matches anything), for GETs with side effects such as starting a session or setting a cookie. The list starts empty; a package whose pages make such a request adds its path.

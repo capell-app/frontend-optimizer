@@ -31,6 +31,21 @@ it('matches only the exact active canonical URL for a page', function (): void {
         ->and($matcher->matches($otherPage, 'http://localhost/canonical'))->toBeFalse();
 });
 
+it('does not match an address that an uninstalled extension left behind', function (): void {
+    $language = Language::factory()->create();
+    $site = Site::factory()->language($language)->create();
+    SiteDomain::factory()->default()->site($site)->language($language)->create();
+    $page = Page::factory()->site($site)->create();
+    $pageUrl = PageUrl::factory()->site($site)->language($language)->page($page)->create(['url' => '/blog/hello']);
+    PageUrl::query()->whereKey($pageUrl->getKey())->update(['pageable_type' => 'record_of_an_uninstalled_extension']);
+
+    expect(resolve(CanonicalPageUrlMatcher::class)->resolveIdentityMatch(
+        $page->getKey(),
+        'record_of_an_uninstalled_extension',
+        'http://localhost/blog/hello',
+    ))->toBeFalse();
+});
+
 it('normalizes host casing default ports and trailing slashes', function (): void {
     $matcher = resolve(CanonicalPageUrlMatcher::class);
 

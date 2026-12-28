@@ -40,14 +40,16 @@ it('serves the blocking stylesheet fallback in web requests and queues only dura
     ]);
     $generator = Mockery::mock(CriticalCssGenerator::class);
     $generator->shouldNotReceive('generate');
+
     app()->instance(CriticalCssGenerator::class, $generator);
+
+    $resourcePlan = frontendOptimizerPublicHeadResourcePlan();
+    frontendOptimizerSetPublicHeadContext($resourcePlan);
 
     if ($signedIn) {
         $this->actingAs(User::factory()->create());
     }
 
-    $resourcePlan = frontendOptimizerPublicHeadResourcePlan();
-    frontendOptimizerSetPublicHeadContext($resourcePlan);
     $consoleState = new ReflectionProperty(app(), 'isRunningInConsole');
     $wasRunningInConsole = $consoleState->getValue(app());
     $consoleState->setValue(app(), false);
@@ -89,12 +91,12 @@ it('keeps resource graph public head output safe for anonymous and non-admin vis
     Bus::fake();
     config()->set('queue.default', 'database');
 
+    $resourcePlan = frontendOptimizerPublicHeadResourcePlan();
+    frontendOptimizerSetPublicHeadContext($resourcePlan);
+
     if ($signedIn) {
         $this->actingAs(User::factory()->create());
     }
-
-    $resourcePlan = frontendOptimizerPublicHeadResourcePlan();
-    frontendOptimizerSetPublicHeadContext($resourcePlan);
 
     Blade::render(
         '<x-capell::app.head :livewire-enabled="false" :resource-plan="$resourcePlan" />',
@@ -203,6 +205,7 @@ function frontendOptimizerSetPublicHeadContext(FrontendResourcePlanData $resourc
 
     $site->load(['language', 'siteDomains', 'translation']);
     $site->setRelation('siteDomain', $site->siteDomains->firstWhere('default', true));
+
     $page->load(['pageUrls.language', 'translation']);
     $page->pageUrls->each(function (PageUrl $pageUrl) use ($site): void {
         $pageUrl->setRelation(
@@ -219,7 +222,7 @@ function frontendOptimizerSetPublicHeadContext(FrontendResourcePlanData $resourc
     $page->setRelation('pageUrl', $pageUrl);
     $request = Request::create($pageUrl->fullUrl());
     app()->instance('request', $request);
-    app(UrlGenerator::class)->setRequest($request);
+    resolve(UrlGenerator::class)->setRequest($request);
 
     $runtimeManifest = FrontendRuntimeManifestData::forRenderingStrategy(RenderingStrategyEnum::BladeOnly);
 

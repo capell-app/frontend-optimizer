@@ -7,6 +7,7 @@ namespace Capell\FrontendOptimizer\Support;
 use Capell\Core\Models\Contracts\Blueprintable;
 use Capell\Core\Models\PageUrl;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Throwable;
 
 final class CanonicalPageUrlMatcher
@@ -35,6 +36,11 @@ final class CanonicalPageUrlMatcher
         $normalizedUrl = $this->normalize($url);
 
         if ($pageType === '' || $normalizedUrl === '') {
+            return false;
+        }
+
+        // An uninstalled extension leaves its addresses behind: its type has no class to load, and no visitor can open them.
+        if (! class_exists(Relation::getMorphedModel($pageType) ?? $pageType)) {
             return false;
         }
 
@@ -100,7 +106,7 @@ final class CanonicalPageUrlMatcher
         $host = strtolower($parts['host']);
         $port = $parts['port'] ?? null;
         $normalizedPort = is_int($port)
-            && ! (($scheme === 'http' && $port === 80) || ($scheme === 'https' && $port === 443))
+            && (($scheme !== 'http' || $port !== 80) && ($scheme !== 'https' || $port !== 443))
                 ? ':' . $port
                 : '';
         $path = is_string($parts['path'] ?? null) ? $parts['path'] : '';

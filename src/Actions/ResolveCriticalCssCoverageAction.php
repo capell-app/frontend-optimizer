@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Capell\FrontendOptimizer\Actions;
 
+use Capell\Core\Actions\ResolvePublicPageableMorphTypesAction;
 use Capell\Core\Data\Rendering\FrontendResourceContextData;
 use Capell\Core\Models\Layout;
 use Capell\Core\Models\Page;
 use Capell\Core\Models\PageUrl;
+use Capell\Core\Models\Site;
 use Capell\Core\Models\SiteDomain;
 use Capell\FrontendOptimizer\Contracts\RouteRenderShapeProvider;
 use Capell\FrontendOptimizer\Data\CriticalCssCoverageData;
@@ -66,7 +68,7 @@ final class ResolveCriticalCssCoverageAction
         OptimizationScope $scope,
         string $currentUrl,
     ): CriticalCssCoverageData {
-        if ($scope !== OptimizationScope::Site || $context->site === null) {
+        if ($scope !== OptimizationScope::Site || ! $context->site instanceof Site) {
             return new CriticalCssCoverageData([$this->normalizeUrl($currentUrl)], []);
         }
 
@@ -78,7 +80,7 @@ final class ResolveCriticalCssCoverageAction
 
         $siteUpdatedAt = $context->site->getAttribute('updated_at');
         $cacheKey = sprintf(
-            'capell:frontend-optimizer:critical-css-coverage:%s:%s',
+            'capell:frontend-optimizer:critical-css-coverage:v2-array:%s:%s',
             $siteId,
             $siteUpdatedAt instanceof CarbonInterface ? $siteUpdatedAt->getTimestamp() : 'unknown',
         );
@@ -93,11 +95,19 @@ final class ResolveCriticalCssCoverageAction
 
         $configuredCacheSeconds = config('capell-frontend-optimizer.coverage_cache_seconds', 60);
 
-        return Cache::remember(
+        // Plain arrays, not the coverage itself: Laravel's default cache setting cannot read an object back.
+        /** @var array{urls: array<int, string>, fingerprint: array<int, array<string, int|string|null>>} $coverage */
+        $coverage = Cache::remember(
             $cacheKey,
             now()->addSeconds(is_int($configuredCacheSeconds) ? $configuredCacheSeconds : 60),
-            fn (): CriticalCssCoverageData => $this->resolveSiteCoverage($context, $currentUrl, $routeCoverage),
+            function () use ($context, $currentUrl, $routeCoverage): array {
+                $coverage = $this->resolveSiteCoverage($context, $currentUrl, $routeCoverage);
+
+                return ['urls' => $coverage->urls, 'fingerprint' => $coverage->fingerprint];
+            },
         );
+
+        return new CriticalCssCoverageData($coverage['urls'], $coverage['fingerprint']);
     }
 
     /** @param Collection<int, CoverageCandidate> $routeCoverage */
@@ -106,12 +116,14 @@ final class ResolveCriticalCssCoverageAction
         string $currentUrl,
         Collection $routeCoverage,
     ): CriticalCssCoverageData {
-        throw_unless($context->site !== null, LogicException::class, 'Site coverage requires a site context.');
+        throw_unless($context->site instanceof Site, LogicException::class, 'Site coverage requires a site context.');
 
         $candidates = PageUrl::query()
             ->where('site_id', $context->site->getKey())
             ->where('status', true)
             ->whereNull('type')
+            // An uninstalled extension leaves its addresses behind, and its type has no class to load.
+            ->whereIn('pageable_type', ResolvePublicPageableMorphTypesAction::run())
             ->with('pageable')
             ->orderBy('id')
             ->get();
