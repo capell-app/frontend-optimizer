@@ -37,6 +37,9 @@ class GenerateCriticalCssJob implements ShouldQueue
 
     public int $timeout = 600;
 
+    /** Captures although the styles are valid, because what they show was edited. */
+    public bool $recapture = false;
+
     /** @var list<int> */
     public array $backoff = [30, 120];
 
@@ -85,7 +88,7 @@ class GenerateCriticalCssJob implements ShouldQueue
             return;
         }
 
-        if (ResolveCriticalCssArtifactStateAction::run(
+        if (! $this->recapture && ResolveCriticalCssArtifactStateAction::run(
             $artifact->critical_css_path,
             $artifact->status,
             $artifact->signature,
@@ -100,7 +103,7 @@ class GenerateCriticalCssJob implements ShouldQueue
         }
 
         try {
-            $action->handle($artifact, $profile, waitForGenerator: false);
+            $action->handle($artifact, $profile, force: $this->recapture, waitForGenerator: false);
         } catch (CriticalCssGeneratorBusyException) {
             // Another browser (a warm, a canary or another worker) is capturing. Running beside
             // it slows both navigations past their timeout on a small host, so wait without

@@ -21,6 +21,7 @@ use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\DeferredStylesheetScript;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Capell\FrontendOptimizer\Support\RenderProfileAssetRenderer;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -261,6 +262,28 @@ it('drops stored asset and hint URLs outside the configured public asset origins
         ->toHtml();
 
     expect($html)->toBe('');
+});
+
+it('links the files of a page from the domain the page is on', function (): void {
+    // Bug caught: every page of a second site, at a domain that is not the one in app.url, lost all its stylesheets.
+    config()->set('app.url', 'https://first-site.test');
+    config()->set('app.asset_url');
+
+    app()->instance('request', Request::create('https://second-site.test/events'));
+
+    $profile = PersistRenderProfileAction::run(ResolveRenderProfileAction::run(
+        scope: OptimizationScope::PageUrl,
+        context: ['page' => 'events'],
+        assetSets: [
+            FrontendAssetSet::make()
+                ->css('theme', 'https://second-site.test/build/theme.css')
+                ->css('foreign', 'https://attacker.test/tracker.css'),
+        ],
+    ));
+
+    expect(resolve(RenderProfileAssetRenderer::class)->render($profile)->toHtml())
+        ->toContain('https://second-site.test/build/theme.css')
+        ->not->toContain('attacker.test');
 });
 
 it('renders an already prepared profile without database queries', function (): void {

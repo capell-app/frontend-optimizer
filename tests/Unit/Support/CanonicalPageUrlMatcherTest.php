@@ -10,6 +10,7 @@ use Capell\Core\Models\SiteDomain;
 use Capell\FrontendOptimizer\Support\CanonicalPageUrlMatcher;
 use Capell\Tests\Fixtures\Models\User;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 it('matches only the exact active canonical URL for a page', function (): void {
     $language = Language::factory()->create();
@@ -136,4 +137,29 @@ it('preserves canonical matching for models without a blueprint relation', funct
 
     expect(resolve(CanonicalPageUrlMatcher::class)->matches($model, 'http://localhost/generic-canonical'))
         ->toBeTrue();
+});
+
+it('answers for many pages without asking the database about each', function (): void {
+    $language = Language::factory()->create();
+    $site = Site::factory()->language($language)->create();
+    SiteDomain::factory()->default()->site($site)->language($language)->create();
+    $pages = Page::factory()->count(30)->site($site)->create();
+    foreach ($pages as $page) {
+        PageUrl::factory()->site($site)->language($language)->page($page)->create(['url' => '/page-' . $page->getKey()]);
+    }
+
+    $matcher = resolve(CanonicalPageUrlMatcher::class);
+    $queries = 0;
+    DB::listen(static function () use (&$queries): void {
+        $queries++;
+    });
+
+    $matcher->prime($pages->map(static fn (Page $page): array => [$page->getMorphClass(), $page->getKey()])->all());
+
+    foreach ($pages as $page) {
+        expect($matcher->matches($page, 'http://localhost/page-' . $page->getKey()))->toBeTrue()
+            ->and($matcher->matches($page, 'http://localhost/page-0'))->toBeFalse();
+    }
+
+    expect($queries)->toBeLessThan(count($pages));
 });

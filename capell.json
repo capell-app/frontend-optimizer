@@ -116,7 +116,8 @@
                 "2026_07_13_000001_create_frontend_critical_css_artifacts_table",
                 "2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts",
                 "2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts",
-                "2026_12_06_000001_shorten_prefixed_frontend_optimizer_index_names"
+                "2026_12_06_000001_shorten_prefixed_frontend_optimizer_index_names",
+                "2026_12_30_000010_index_the_columns_frontend_optimizer_looks_up"
             ]
         }
     ],
@@ -173,6 +174,7 @@
                 "Capell\\FrontendOptimizer\\Actions\\GenerateCriticalCssAction",
                 "Capell\\FrontendOptimizer\\Actions\\GenerateCriticalCssArtifactsAction",
                 "Capell\\FrontendOptimizer\\Jobs\\GenerateCriticalCssJob",
+                "Capell\\FrontendOptimizer\\Jobs\\RecaptureEditedCriticalCssJob",
                 "Capell\\FrontendOptimizer\\Support\\CriticalCssFailureRedactor",
                 "Capell\\FrontendOptimizer\\Support\\PlaywrightCriticalCssGenerator"
             ],
@@ -234,8 +236,8 @@
         "privateDocsRequested": false
     },
     "marketplace": {
-        "summary": "Each page carries the styles for its first screen, chosen by site, layout or page, and any one page can switch them off.",
-        "description": "Generate the styles for the first screen of each published page, with no hand-written CSS. A background browser captures pages at phone, tablet and desktop sizes, in light and dark, and Capell inlines the result. Switch it off for a single page from its Critical CSS tab.",
+        "summary": "Each page carries the styles for its first screen, grouped by site, layout or page address, and a page type can switch them off.",
+        "description": "Generate the styles for the first screen of each published page, with no hand-written CSS. A background browser captures pages at phone, tablet and desktop sizes, in light and dark, and Capell inlines the result. Switch it off for every page of one type.",
         "problem": "I worry visitors on phones stare at a blank screen while my large stylesheet downloads.",
         "outcome": "Visitors see the top of a page without waiting for the whole stylesheet to download.",
         "faq": [
@@ -245,18 +247,23 @@
             },
             {
                 "question": "What does my server need for Frontend Optimiser to work?",
-                "answer": "Chromium and Node on the server that runs your background jobs, and a default queue that uses the database, Redis, SQS or Beanstalkd. On any other queue Capell skips the work. A developer installs Chromium once with a command the package provides."
+                "answer": "Chromium and Node on the server that runs your background jobs, and a default queue that uses the database, Redis, SQS or Beanstalkd. On any other queue Capell skips the work. A developer installs Chromium once with the two commands in the guide."
             },
             {
                 "question": "Can I turn it off for one page?",
-                "answer": "Yes. On that page's Critical CSS tab choose Disable above-the-fold CSS, and the page goes back to the ordinary stylesheet."
+                "answer": "Not for a single page. A developer or global administrator can switch it off for a page type, and every page of that type goes back to the ordinary stylesheet."
             },
             {
                 "question": "Which settings does a page use if I don't choose any?",
-                "answer": "A page without its own choice takes its layout's, then its site's. Each of those edit forms has its own Critical CSS tab."
+                "answer": "A page takes its layout's choice, then its site's, then the global settings. The site and layout edit forms each have a Critical CSS tab."
             }
         ],
         "screenshots": [
+            {
+                "path": "docs/screenshots/frontend-optimizer-close-up.webp",
+                "alt": "Critical CSS window with switches for Enable critical CSS and Automatic generation turned on.",
+                "caption": "Two switches put the styles a page needs first inside the page."
+            },
             {
                 "path": "docs/screenshots/frontend-optimizer-critical-css-page-settings.png",
                 "alt": "Critical CSS tab on a page edit form with a scope set to Inherit and a Disable above-the-fold CSS switch",

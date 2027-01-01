@@ -32,6 +32,7 @@ use Capell\FrontendOptimizer\Filament\Extenders\FrontendOptimizerSiteSchemaExten
 use Capell\FrontendOptimizer\Filament\Settings\FrontendOptimizerSettingsSchema;
 use Capell\FrontendOptimizer\Listeners\CaptureCriticalCssPageTypeOptOut;
 use Capell\FrontendOptimizer\Listeners\ReapCriticalCssGeneratorWorker;
+use Capell\FrontendOptimizer\Listeners\RecaptureCriticalCssAfterEdit;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
@@ -75,6 +76,7 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
                 '2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts',
                 '2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts',
                 '2026_12_06_000001_shorten_prefixed_frontend_optimizer_index_names',
+                '2026_12_30_000010_index_the_columns_frontend_optimizer_looks_up',
             ]);
     }
 
@@ -94,7 +96,6 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
 
         Event::listen(FrontendContextResolved::class, CaptureCriticalCssPageTypeOptOut::class);
         Event::listen(Looping::class, ReapCriticalCssGeneratorWorker::class);
-
     }
 
     public function packageRegistered(): void {}
@@ -103,6 +104,7 @@ final class FrontendOptimizerServiceProvider extends AbstractPackageServiceProvi
     {
         $this->app->singleton(FrontendResourcePlanRenderer::class, CapellFrontendResourcePlanRenderer::class);
         $this->app->tag(DeferredStylesheetScript::class, ProvidesCspHashSources::TAG);
+        Event::listen('eloquent.updated: *', RecaptureCriticalCssAfterEdit::class);
         $this->registerSettings();
         $this->registerAdminSurface();
         $this->registerCacheInvalidationDependencies();

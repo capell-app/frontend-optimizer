@@ -20,16 +20,20 @@ use Capell\Frontend\Data\Assets\ResolvedFrontendResourceData;
 use Capell\Frontend\Enums\FrontendResourceSourceKind;
 use Capell\Frontend\Support\Assets\DefaultFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Actions\DescribeCriticalCssScopeAction;
+use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Jobs\GenerateCriticalCssJob;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Support\CapellFrontendResourcePlanRenderer;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
+use Capell\FrontendOptimizer\Support\ViteCssBundle;
 use Capell\Tests\Support\Concerns\CreatesAdminUser;
+use Illuminate\Foundation\Vite;
 use Illuminate\Http\Request;
 use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 
 uses(CreatesAdminUser::class);
@@ -89,6 +93,26 @@ it('does not queue critical css for a page type that opts out', function (): voi
     Bus::assertNotDispatched(GenerateCriticalCssJob::class);
 });
 
+it('leaves a switched-off page alone however its styles are grouped', function (string $switchedOn, OptimizationScope $scope): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+
+    $context = optimizerResourceContext();
+    $page = $context->page;
+    $layout = $context->layout;
+
+    throw_unless($page instanceof Page && $layout instanceof Layout, RuntimeException::class, 'Expected a complete public page context.');
+
+    $layout->update(['meta' => ['frontend_optimizer' => ['profile_scope' => $scope->value]]]);
+    $switchedOff = ['meta' => ['frontend_optimizer' => ['disable_critical_css' => true]]];
+    $switchedOn === 'page' ? $page->update($switchedOff) : $page->getBlueprint()->forceFill($switchedOff)->save();
+
+    resolve(CapellFrontendResourcePlanRenderer::class)->render(optimizerResourcePlan(), $context);
+
+    Bus::assertNotDispatched(GenerateCriticalCssJob::class);
+})->with(['page', 'page type'])->with(OptimizationScope::cases());
+
 it('returns the fallback without enrolling explicitly inaccessible page types', function (): void {
     Storage::fake('local');
     Bus::fake();
@@ -135,6 +159,27 @@ it('does not enrol renders that resolved no page, such as error pages', function
     expect(FrontendRenderProfile::query()->count())->toBe(0);
     Bus::assertNotDispatched(GenerateCriticalCssJob::class);
     Exceptions::assertNothingReported();
+});
+
+it('keeps the styles a developer is working on while the Vite dev server runs', function (): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+    $hotFile = storage_path('framework/testing/frontend-optimizer-hot');
+    File::ensureDirectoryExists(dirname($hotFile));
+    File::put($hotFile, 'http://[::1]:5173');
+    app()->instance(ViteCssBundle::class, new ViteCssBundle((new Vite)->useHotFile($hotFile)));
+    $stylesheet = 'http://[::1]:5173/resources/css/theme.css';
+
+    try {
+        $rendered = resolve(CapellFrontendResourcePlanRenderer::class)
+            ->render(optimizerResourcePlan($stylesheet), optimizerResourceContext());
+    } finally {
+        File::delete($hotFile);
+    }
+
+    expect($rendered->headHtml)->toContain($stylesheet);
+    Bus::assertNotDispatched(GenerateCriticalCssJob::class);
 });
 
 it('does not enrol a page when the request URL is not its canonical active URL', function (): void {
@@ -266,14 +311,14 @@ function setOptimizerCurrentUrl(string $url): void
     resolve(UrlGenerator::class)->setRequest($request);
 }
 
-function optimizerResourcePlan(): FrontendResourcePlanData
+function optimizerResourcePlan(string $stylesheet = 'https://example.test/theme.css'): FrontendResourcePlanData
 {
     $style = new ResolvedFrontendResourceData(
         token: str_repeat('a', 24),
         handle: 'capell-app/theme-foundation:style',
         package: 'capell-app/theme-foundation',
         kind: FrontendResourceKind::Style,
-        url: 'https://example.test/theme.css',
+        url: $stylesheet,
         content: null,
         placement: FrontendResourcePlacement::Head,
         dependsOn: [],

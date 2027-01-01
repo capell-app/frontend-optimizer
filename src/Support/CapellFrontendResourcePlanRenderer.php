@@ -32,6 +32,7 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
         private readonly DefaultFrontendResourcePlanRenderer $fallbackRenderer,
         private readonly CanonicalPageUrlMatcher $canonicalPageUrlMatcher,
         private readonly CriticalCssSettings $criticalCssSettings,
+        private readonly ViteCssBundle $viteBundle,
     ) {}
 
     public function render(FrontendResourcePlanData $plan, FrontendResourceContextData $context): RenderedFrontendResourcesData
@@ -43,6 +44,11 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
         }
 
         if ($this->pageIsExplicitlyInaccessible($context->page)) {
+            return $fallback;
+        }
+
+        // `npm run dev` serves the files from its own address, which a render profile leaves out.
+        if ($this->viteBundle->isHot()) {
             return $fallback;
         }
 
@@ -64,8 +70,20 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
                 siteScope: $this->modelScope($context->site) ?? $this->criticalCssSettings->scope(),
                 pageScope: $this->modelScope($context->page),
             );
+            $switchedOff = $this->criticalCssIsSwitchedOff($context->page);
+
+            if ($switchedOff) {
+                // A wider group is shared with pages that keep their first-screen styles.
+                $scope = OptimizationScope::PageUrl;
+            }
+
             $coverage = ResolveCriticalCssCoverageAction::run($context, $scope, $currentUrl);
             $profileContext = $this->profileContext($context, $scope, $currentUrl);
+
+            if ($switchedOff) {
+                $profileContext['meta'] = ['frontend_optimizer' => ['disable_critical_css' => true]];
+            }
+
             $profileContext['critical_css_coverage'] = $coverage->fingerprint;
             $profileContext['frontend_resource_plan'] = $plan->fingerprint;
 
@@ -184,6 +202,18 @@ final class CapellFrontendResourcePlanRenderer implements FrontendResourcePlanRe
         $scope = data_get($model->getAttribute('meta'), 'frontend_optimizer.profile_scope');
 
         return is_string($scope) ? OptimizationScope::tryFrom($scope) : null;
+    }
+
+    /** Switched off for the page type, or for the page itself in a release that still offered that. */
+    private function criticalCssIsSwitchedOff(Model $page): bool
+    {
+        $switch = 'frontend_optimizer.disable_critical_css';
+
+        if (data_get($page->getAttribute('meta'), $switch) === true) {
+            return true;
+        }
+
+        return method_exists($page, 'getBlueprint') && data_get($page->getBlueprint()->meta, $switch) === true;
     }
 
     private function pageIsExplicitlyInaccessible(Model $page): bool

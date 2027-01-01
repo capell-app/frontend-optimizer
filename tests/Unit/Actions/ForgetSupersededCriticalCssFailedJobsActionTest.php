@@ -13,6 +13,7 @@ use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Capell\FrontendOptimizer\Tests\Fixtures\PreparesFailedJobsTable;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -42,6 +43,20 @@ it('forgets a stale sibling only after the current selection delivers complete c
 
     expect($forgotten)->toBe(1)
         ->and(DB::table('failed_jobs')->where('uuid', $staleUuid)->exists())->toBeFalse();
+});
+
+it('does not go through every page of the site after a capture when no job has failed', function (): void {
+    Storage::fake('local');
+    $fresh = forgetSupersededDeliverableArtifact('fresh-artifact', ['https://example.test/route'], now());
+    $profile = forgetSupersededProfile($fresh, 'route', now());
+    $profileReads = 0;
+    DB::listen(static function (QueryExecuted $query) use ($profile, &$profileReads): void {
+        $profileReads += (int) str_contains($query->sql, $profile->getTable());
+    });
+
+    ForgetSupersededCriticalCssFailedJobsAction::run($fresh);
+
+    expect($profileReads)->toBe(0);
 });
 
 it('leaves a failed job alone when the fresh artifact targets a different url', function (): void {

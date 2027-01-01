@@ -6,14 +6,19 @@ namespace Capell\FrontendOptimizer\Support;
 
 use Capell\Core\Models\Contracts\Blueprintable;
 use Capell\Core\Models\PageUrl;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Collection;
 use Throwable;
 
 final class CanonicalPageUrlMatcher
 {
     /** @var array<string, array{resolution_failed: bool, urls: list<string>}> */
     private array $activeUrlsByIdentity = [];
+
+    /** @var array<string, Model|null> By site and language */
+    private array $siteDomains = [];
 
     public function matches(Model $page, string $url): bool
     {
@@ -47,40 +52,7 @@ final class CanonicalPageUrlMatcher
         $cacheKey = $pageType . ':' . $pageId;
 
         if (! array_key_exists($cacheKey, $this->activeUrlsByIdentity)) {
-            $urls = [];
-            $resolutionFailed = false;
-            $pageUrls = PageUrl::query()
-                ->with('pageable')
-                ->where('pageable_id', $pageId)
-                ->where('pageable_type', $pageType)
-                ->where('status', true)
-                ->whereNull('type')
-                ->get();
-
-            if ($this->pageIsExplicitlyInaccessible($pageUrls->first()?->pageable)) {
-                $this->activeUrlsByIdentity[$cacheKey] = [
-                    'resolution_failed' => false,
-                    'urls' => [],
-                ];
-
-                return false;
-            }
-
-            foreach ($pageUrls as $pageUrl) {
-                try {
-                    $urls[] = $this->normalize($pageUrl->fullUrl());
-                } catch (Throwable) {
-                    $resolutionFailed = true;
-                }
-            }
-
-            $this->activeUrlsByIdentity[$cacheKey] = [
-                'resolution_failed' => $resolutionFailed,
-                'urls' => array_values(array_filter(
-                    array_unique($urls),
-                    static fn (string $url): bool => $url !== '',
-                )),
-            ];
+            $this->prime([[$pageType, $pageId]]);
         }
 
         $activeUrls = $this->activeUrlsByIdentity[$cacheKey];
@@ -90,6 +62,50 @@ final class CanonicalPageUrlMatcher
         }
 
         return $activeUrls['resolution_failed'] ? null : false;
+    }
+
+    /**
+     * Reads the addresses of many pages together. Asked one page at a time, a site with a thousand pages takes thousands of
+     * queries to answer.
+     *
+     * @param  iterable<array{string, int|string}>  $identities  Page type and page id
+     */
+    public function prime(iterable $identities): void
+    {
+        $idsByType = [];
+
+        foreach ($identities as [$pageType, $pageId]) {
+            if ($pageType !== ''
+                && ! array_key_exists($pageType . ':' . $pageId, $this->activeUrlsByIdentity)
+                && class_exists(Relation::getMorphedModel($pageType) ?? $pageType)) {
+                $idsByType[$pageType][(string) $pageId] = $pageId;
+            }
+        }
+
+        foreach ($idsByType as $pageType => $ids) {
+            foreach (array_chunk($ids, 500) as $chunk) {
+                $pageUrls = PageUrl::query()
+                    ->with('pageable')
+                    ->whereIn('pageable_id', $chunk)
+                    ->where('pageable_type', $pageType)
+                    ->where('status', true)
+                    ->whereNull('type')
+                    ->get();
+                $pages = [];
+                foreach ($pageUrls as $pageUrl) {
+                    if ($pageUrl->pageable instanceof Model && $pageUrl->pageable instanceof Blueprintable) {
+                        $pages[$pageType . ':' . $pageUrl->pageable_id] = $pageUrl->pageable;
+                    }
+                }
+
+                new EloquentCollection($pages)->loadMissing('blueprint');
+                $urlsByPage = $pageUrls->groupBy('pageable_id');
+
+                foreach ($chunk as $pageId) {
+                    $this->activeUrlsByIdentity[$pageType . ':' . $pageId] = $this->activeUrls($urlsByPage->get($pageId) ?? new EloquentCollection);
+                }
+            }
+        }
     }
 
     public function normalize(string $url): string
@@ -113,6 +129,42 @@ final class CanonicalPageUrlMatcher
         $normalizedPath = $path === '' || $path === '/' ? '' : '/' . trim($path, '/');
 
         return $scheme . '://' . $host . $normalizedPort . $normalizedPath;
+    }
+
+    /**
+     * @param  Collection<int, PageUrl>  $pageUrls
+     * @return array{resolution_failed: bool, urls: list<string>}
+     */
+    private function activeUrls(Collection $pageUrls): array
+    {
+        if ($this->pageIsExplicitlyInaccessible($pageUrls->first()?->pageable)) {
+            return ['resolution_failed' => false, 'urls' => []];
+        }
+
+        $urls = [];
+        $resolutionFailed = false;
+
+        foreach ($pageUrls as $pageUrl) {
+            $domainKey = $pageUrl->site_id . ':' . $pageUrl->language_id;
+
+            if (! array_key_exists($domainKey, $this->siteDomains)) {
+                $this->siteDomains[$domainKey] = $pageUrl->siteDomain()->first();
+            }
+
+            try {
+                $urls[] = $this->normalize($pageUrl->setRelation('siteDomain', $this->siteDomains[$domainKey])->fullUrl());
+            } catch (Throwable) {
+                $resolutionFailed = true;
+            }
+        }
+
+        return [
+            'resolution_failed' => $resolutionFailed,
+            'urls' => array_values(array_filter(
+                array_unique($urls),
+                static fn (string $url): bool => $url !== '',
+            )),
+        ];
     }
 
     private function pageIsExplicitlyInaccessible(mixed $page): bool

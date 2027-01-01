@@ -16,6 +16,7 @@ final class GenerateCriticalCssArtifactsCommand extends Command
         {--artifact=* : Artifact ID or hash to generate or verify}
         {--all : Select every critical CSS artifact}
         {--verify : Verify selected artifacts without generating them}
+        {--force : Generate selected artifacts again, even when their files are valid}
         {--json : Output the result as JSON}';
 
     protected $description = 'Generate or verify Frontend Optimiser critical CSS artifacts synchronously.';
@@ -45,6 +46,7 @@ final class GenerateCriticalCssArtifactsCommand extends Command
         $result = GenerateCriticalCssArtifactsAction::run(
             artifacts: $artifacts,
             verifyOnly: (bool) $this->option('verify'),
+            force: (bool) $this->option('force') && ! $this->option('verify'),
         );
 
         if ((bool) $this->option('json')) {
@@ -73,7 +75,7 @@ final class GenerateCriticalCssArtifactsCommand extends Command
     private function artifacts(Collection $identifiers): Collection
     {
         return FrontendCriticalCssArtifact::query()
-            ->when(! $this->option('all'), function (Builder $query) use ($identifiers): void {
+            ->unless($this->option('all'), function (Builder $query) use ($identifiers): void {
                 $numericIds = $identifiers
                     ->filter(static fn (string $identifier): bool => ctype_digit($identifier))
                     ->map(static fn (string $identifier): int => (int) $identifier)

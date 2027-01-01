@@ -10,7 +10,6 @@ use Capell\FrontendOptimizer\Contracts\CriticalCssGenerator;
 use Capell\FrontendOptimizer\Enums\AssetKind;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
-use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Exceptions\UnreachableCriticalCssTargetException;
 use Capell\FrontendOptimizer\Models\FrontendCriticalCssArtifact;
 use Illuminate\Contracts\Filesystem\Factory;
@@ -461,10 +460,6 @@ class PlaywrightCriticalCssGenerator implements CriticalCssGenerator
     /** @return array<int, string> */
     private function eligibleStylesheetPaths(FrontendCriticalCssArtifact $artifact): array
     {
-        if ($artifact->scope === OptimizationScope::Site->value) {
-            return [];
-        }
-
         $assets = $artifact->signature['assets'] ?? [];
 
         if (! is_array($assets)) {

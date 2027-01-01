@@ -34,6 +34,7 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 - `packages/frontend-optimizer/database/migrations/2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts.php`
 - `packages/frontend-optimizer/database/migrations/2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts.php`
 - `packages/frontend-optimizer/database/migrations/2026_12_06_000001_shorten_prefixed_frontend_optimizer_index_names.php`
+- `packages/frontend-optimizer/database/migrations/2026_12_30_000010_index_the_columns_frontend_optimizer_looks_up.php`
 
 ### Settings migrations
 
@@ -41,6 +42,7 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 - `packages/frontend-optimizer/database/settings/2026_07_13_000001_use_site_critical_css_scope.php`
 - `packages/frontend-optimizer/database/settings/2026_07_14_000001_use_page_url_generated_critical_css.php`
 - `packages/frontend-optimizer/database/settings/2026_07_14_000002_add_tablet_critical_css_viewport.php`
+- `packages/frontend-optimizer/database/settings/2026_12_30_000011_add_recapture_after_edits_setting.php`
 
 ### Settings classes
 
@@ -70,6 +72,7 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 
 - `CaptureCriticalCssPageTypeOptOut`
 - `ReapCriticalCssGeneratorWorker`
+- `RecaptureCriticalCssAfterEdit`
 
 ### Actions
 
@@ -88,6 +91,7 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 - `PrepareRenderProfileAction`
 - `PruneRenderProfilesAction`
 - `PruneStaleRouteRenderProfilesAction`
+- `RecaptureEditedCriticalCssAction`
 - `ReclassifySupersededCriticalCssGenerationAction`
 - `RecordCriticalCssGenerationFailureAction`
 - `RenderProfileAssetsAction`
@@ -123,6 +127,7 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 
 - `GenerateCriticalCssJob`
 - `InvalidateFrontendOutputAfterCriticalCssJob`
+- `RecaptureEditedCriticalCssJob`
 
 ### Command signatures
 
@@ -170,7 +175,7 @@ Frontend Optimiser is an **Available** Capell package in the **Capell Operations
 
 - Required tables: `frontend_critical_css_artifacts`, `frontend_render_profiles`, `frontend_optimization_runs`.
 - Models: `FrontendCriticalCssArtifact`, `FrontendOptimizationRun`, `FrontendRenderProfile`.
-- Migration files: `2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`, `2026_07_13_000001_create_frontend_critical_css_artifacts_table.php`, `2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts.php`, `2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts.php`, `2026_12_06_000001_shorten_prefixed_frontend_optimizer_index_names.php`.
+- Migration files: `2026_05_10_190851_01_create_frontend_optimizer_tables.php`, `2026_07_10_000002_encrypt_frontend_optimizer_run_messages.php`, `2026_07_13_000001_create_frontend_critical_css_artifacts_table.php`, `2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts.php`, `2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts.php`, `2026_12_06_000001_shorten_prefixed_frontend_optimizer_index_names.php`, `2026_12_30_000010_index_the_columns_frontend_optimizer_looks_up.php`.
 - Migration impact: run host migrations through the package install flow before opening package surfaces.
 - Deletion/retention behaviour: migrations declare cascade-on-delete relationships and null-on-delete relationships; retention is scheduled through `capell:frontend-optimizer:prune-profiles` (daily; declared in the manifest).
 

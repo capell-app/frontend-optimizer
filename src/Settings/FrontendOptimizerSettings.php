@@ -15,6 +15,8 @@ final class FrontendOptimizerSettings extends Settings implements SettingsContra
 
     public bool $automatic_generation = true;
 
+    public bool $recapture_after_edits = true;
+
     public string $profile_scope = OptimizationScope::PageUrl->value;
 
     /** @var array<int|string, string> */

@@ -309,6 +309,26 @@ it('dispatches generation again when the stored critical css file is missing', f
     Bus::assertDispatched(GenerateCriticalCssJob::class);
 });
 
+it('shares one critical css artifact between the pages of a layout only when styles are grouped per layout', function (OptimizationScope $scope, bool $shared): void {
+    Storage::fake('local');
+    Bus::fake();
+    config()->set('queue.default', 'database');
+
+    [$first, $second] = array_map(static fn (string $url): FrontendRenderProfile => PrepareRenderProfileAction::run(
+        scope: $scope,
+        context: ['layout' => ['id' => 7, 'key' => 'article']],
+        assetSets: [
+            FrontendAssetSet::make()->css('site', '/build/site.css', AssetLoadingStrategy::Critical, criticalEligible: true),
+        ],
+        url: $url,
+    ), ['https://example.test/first-article', 'https://example.test/second-article']);
+
+    expect($first->critical_css_artifact_id === $second->critical_css_artifact_id)->toBe($shared);
+})->with([
+    'per layout' => [OptimizationScope::Layout, true],
+    'per page address' => [OptimizationScope::PageUrl, false],
+]);
+
 it('shares a site critical css artifact across render profiles with different javascript assets', function (): void {
     Storage::fake('local');
     Bus::fake();

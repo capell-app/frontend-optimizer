@@ -12,6 +12,8 @@ return [
     'scope_pending' => 'Unsaved scope change',
     'automatic_generation' => 'Automatic generation',
     'automatic_generation_helper' => 'Queue critical CSS generation when a render profile is missing generated CSS.',
+    'recapture_after_edits' => 'Renew after an edit',
+    'recapture_after_edits_helper' => 'When somebody edits a page, a layout or a theme, its first-screen styles are made again ten minutes later. All edits in that time cost one capture. Needs automatic generation.',
     'critical_css' => 'Critical CSS',
     'advanced' => 'Advanced',
     'disable_critical_css' => 'Disable above-the-fold CSS',

@@ -28,6 +28,8 @@ final class DeferCriticalCssGenerationAction
             $job->criticalCssArtifactHash,
         );
 
+        $deferred->recapture = $job->recapture;
+
         // A queue release increments attempts even when no capture ran. A fresh
         // payload spends no attempt on the pause, but retains earlier failures.
         $deferred->tries = max(1, $job->tries - max(0, $job->attempts() - 1));

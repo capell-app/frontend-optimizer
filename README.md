@@ -16,7 +16,7 @@ Building the styles needs Chromium, a browser engine, and Node, which runs JavaS
 ## Quick Start
 
 1. Install the package: `composer require capell-app/frontend-optimizer`.
-2. Open a host admin workflow that uses the package extension and verify Frontend Optimiser is available.
+2. Open the package admin surface at `/admin/extensions` and confirm Frontend Optimiser is available.
 
 ## For Developers
 
@@ -46,6 +46,7 @@ Actions separate scope resolution, profile persistence, asset rendering, critica
 - Frontend Optimiser profile asset output (frontend).
 - Illustrative Frontend Optimiser critical CSS output preview (frontend).
 - Frontend Optimiser settings (admin).
+- Close-up of the critical CSS switches (admin).
 
 ## Install Impact
 
@@ -57,7 +58,7 @@ Actions separate scope resolution, profile persistence, asset rendering, critica
 - Database changes: package migrations are declared.
 - Config: `config/capell-frontend-optimizer.php`.
 - Settings: `Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings`.
-- Queues or schedules: scheduled commands `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair --probe-storage (everyThirtyMinutes; manifest declared)`; queue jobs `GenerateCriticalCssJob`, `InvalidateFrontendOutputAfterCriticalCssJob`.
+- Queues or schedules: scheduled commands `capell:frontend-optimizer:prune-profiles (daily; manifest declared)`, `capell:frontend-optimizer:status --repair --probe-storage (everyThirtyMinutes; manifest declared)`; queue jobs `GenerateCriticalCssJob`, `InvalidateFrontendOutputAfterCriticalCssJob`, `RecaptureEditedCriticalCssJob`.
 - Cache tags: `frontend-optimizer`.
 - Commands: `capell:frontend-optimizer:generate-critical-css`, `capell:frontend-optimizer:pause-generation`, `capell:frontend-optimizer:prune-profiles`, `capell:frontend-optimizer:resume-generation`, `capell:frontend-optimizer:status`.
 

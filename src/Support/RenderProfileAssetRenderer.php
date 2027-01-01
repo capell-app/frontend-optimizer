@@ -12,6 +12,7 @@ use Capell\FrontendOptimizer\Enums\AssetKind;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Models\FrontendRenderProfile;
 use Illuminate\Contracts\Filesystem\Factory;
+use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
 
 class RenderProfileAssetRenderer
@@ -218,14 +219,8 @@ class RenderProfileAssetRenderer
             return false;
         }
 
-        foreach ($this->assetsFromProfile($profile) as $asset) {
-            if (($asset['kind'] ?? null) === AssetKind::Css->value
-                && ($asset['critical_eligible'] ?? false) === true) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any($this->assetsFromProfile($profile), fn (array $asset): bool => ($asset['kind'] ?? null) === AssetKind::Css->value
+            && ($asset['critical_eligible'] ?? false) === true);
     }
 
     /** @param array<string, mixed> $asset */
@@ -283,6 +278,11 @@ class RenderProfileAssetRenderer
         );
     }
 
+    private function pageHost(): string
+    {
+        return resolve(Request::class)->getHost();
+    }
+
     private function safePublicUrl(string $url): string
     {
         if ($url === '' || str_starts_with($url, '//')) {
@@ -309,9 +309,11 @@ class RenderProfileAssetRenderer
         $allowedHosts = array_filter([
             parse_url((string) config('app.url'), PHP_URL_HOST),
             parse_url((string) config('app.asset_url'), PHP_URL_HOST),
+            // An installation can answer for several sites, each at a domain of its own, and a page's files come from the domain it is on.
+            $this->pageHost(),
         ], static fn (mixed $allowedHost): bool => is_string($allowedHost) && $allowedHost !== '');
 
-        return in_array($host, array_map('strtolower', $allowedHosts), true) ? $url : '';
+        return in_array($host, array_map(strtolower(...), $allowedHosts), true) ? $url : '';
     }
 
     private function escape(string $value): string

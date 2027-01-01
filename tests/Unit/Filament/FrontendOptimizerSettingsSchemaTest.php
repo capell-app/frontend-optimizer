@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Filament\Settings\FrontendOptimizerSettingsSchema;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
@@ -59,6 +60,31 @@ it('adds translated helper text to technical optimizer settings', function (): v
 
         expect(frontendOptimizerHelperText($component))->toBe($translation);
     }
+});
+
+it('names every way of grouping pages in the language of the reader', function (): void {
+    app()->setLocale('de');
+    $livewire = new class extends LivewireComponent implements HasSchemas
+    {
+        use InteractsWithSchemas;
+    };
+    $schema = Schema::make($livewire);
+    $schema->components(FrontendOptimizerSettingsSchema::make($schema));
+
+    $select = collect(flattenFrontendOptimizerSettingsComponents(array_values(array_filter(
+        $schema->getComponents(),
+        static fn (mixed $component): bool => $component instanceof Component,
+    ))))->first(static fn (Component $component): bool => $component instanceof Select && $component->getName() === 'profile_scope');
+
+    Assert::assertInstanceOf(Select::class, $select);
+    $options = $select->getOptions();
+
+    foreach (OptimizationScope::cases() as $scope) {
+        expect($options)->toHaveKey($scope->value)
+            ->and($options[$scope->value])->not->toBe($scope->name)->not->toContain('::');
+    }
+
+    expect($options[OptimizationScope::Layout->value])->toBe(__('capell-frontend-optimizer::settings.scope_layout', locale: 'de'));
 });
 
 it('keeps the generator tuning fields in a collapsed Advanced section at the end', function (): void {

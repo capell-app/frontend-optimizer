@@ -5,9 +5,11 @@ declare(strict_types=1);
 use Capell\Core\Models\SiteDomain;
 use Capell\FrontendOptimizer\Actions\PersistCriticalCssArtifactAction;
 use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactAction;
+use Capell\FrontendOptimizer\Actions\ResolveCriticalCssArtifactStateAction;
 use Capell\FrontendOptimizer\Enums\AssetLoadingStrategy;
 use Capell\FrontendOptimizer\Enums\AssetSlot;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
+use Capell\FrontendOptimizer\Enums\OptimizationStatus;
 use Capell\FrontendOptimizer\Settings\FrontendOptimizerSettings;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
 use Capell\FrontendOptimizer\Support\PlaywrightCriticalCssGenerator;
@@ -371,6 +373,49 @@ it('uses an explicit private address when the registered hostname has no public 
     expect(resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact))
         ->toEndWith($artifact->hash . '.css');
 });
+
+it('delivers the styles of every scope an owner can choose', function (OptimizationScope $scope): void {
+    // Run by PHP itself, so the scope is what decides the result and not the Node on this machine.
+    $scriptPath = storage_path('app/frontend-optimizer-test/every-scope.php');
+    File::ensureDirectoryExists(dirname($scriptPath));
+    File::put($scriptPath, <<<'PHP_WRAP'
+    <?php
+    [, $payloadPath, $outputPath] = $argv;
+    $payload = json_decode(file_get_contents($payloadPath), true);
+    $css = str_repeat(".hero { display: grid; }\n", 20);
+    is_dir(dirname($outputPath)) || mkdir(dirname($outputPath), 0755, true);
+    file_put_contents($outputPath, $css);
+    file_put_contents($outputPath . '.json', json_encode([
+        'expected_stylesheet_paths' => $payload['eligible_stylesheet_paths'],
+        'activated_stylesheet_paths' => $payload['eligible_stylesheet_paths'],
+        'readable_stylesheet_paths' => $payload['eligible_stylesheet_paths'],
+        'stylesheet_rule_count' => 20,
+        'truncated' => false,
+        'ranked_rule_count' => 20,
+        'output_rule_count' => 20,
+        'omitted_rule_count' => 0,
+        'output_bytes' => strlen($css),
+        'output_sha256' => hash('sha256', $css),
+    ]));
+    PHP_WRAP);
+    config()->set('capell-frontend-optimizer.playwright.script', $scriptPath);
+    config()->set('capell-frontend-optimizer.playwright.node_binary', PHP_BINARY);
+    config()->set('capell-frontend-optimizer.playwright.allow_private_network_targets', true);
+    config()->set('capell-frontend-optimizer.playwright.private_target_address', '127.0.0.1');
+    SiteDomain::factory()->create(['domain' => 'staging.example.invalid', 'scheme' => 'https']);
+
+    $artifact = PersistCriticalCssArtifactAction::run(ResolveCriticalCssArtifactAction::run(
+        scope: $scope,
+        context: ['site' => ['id' => 1]],
+        assetSets: [playwrightCriticalCssAssetSet()],
+        urls: ['https://staging.example.invalid'],
+    ));
+
+    $path = resolve(PlaywrightCriticalCssGenerator::class)->generate($artifact);
+
+    expect(ResolveCriticalCssArtifactStateAction::run($path, OptimizationStatus::Generated->value, $artifact->signature)->state->isDeliverable())
+        ->toBeTrue();
+})->with(OptimizationScope::cases());
 
 it('forwards the public authority with its non-default port to the private origin', function (): void {
     $scriptPath = storage_path('app/frontend-optimizer-test/private-port-target.mjs');

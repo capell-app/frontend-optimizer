@@ -83,6 +83,47 @@
                 "width": 1440,
                 "height": 900
             }
+        },
+        {
+            "id": "frontend-optimizer-close-up",
+            "title": "Close-up of the critical CSS switches.",
+            "package": "frontend-optimizer",
+            "surface": "admin",
+            "targetType": "admin-surface",
+            "target": "/admin/extensions?manage=capell-app%2Ffrontend-optimizer&surface=frontend_optimizer",
+            "url": "/admin/extensions?manage=capell-app%2Ffrontend-optimizer&surface=frontend_optimizer",
+            "required": true,
+            "user": "admin",
+            "scenario": "admin-form",
+            "waitFor": ".fi-modal-open",
+            "requiredViewport": {
+                "width": 560,
+                "height": 1000
+            },
+            "colorSchemes": ["light"],
+            "closeUp": {
+                "selector": ".fi-modal-window:visible",
+                "width": 560,
+                "frame": {
+                    "ground": "sky",
+                    "part": {
+                        "x": 12,
+                        "y": 84,
+                        "width": 536,
+                        "height": 178
+                    },
+                    "focus": {
+                        "x": 36,
+                        "y": 160,
+                        "width": 280,
+                        "height": 84
+                    },
+                    "zoom": 1.2
+                }
+            },
+            "useCase": "Someone choosing an extension sees the critical CSS switches, large enough to read on a phone.",
+            "notes": "Leads the Marketplace gallery. The frame's part and focus are CSS pixels of the capture: look at the picture after a change to the screen.",
+            "screenshotPath": "packages/frontend-optimizer/docs/screenshots/frontend-optimizer-close-up.webp"
         }
     ],
     "notCaptured": [

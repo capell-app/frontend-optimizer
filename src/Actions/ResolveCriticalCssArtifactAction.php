@@ -10,6 +10,7 @@ use Capell\FrontendOptimizer\Enums\AssetKind;
 use Capell\FrontendOptimizer\Enums\OptimizationScope;
 use Capell\FrontendOptimizer\Support\CriticalCssSettings;
 use Capell\FrontendOptimizer\Support\FrontendAssetSet;
+use Illuminate\Support\Arr;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 
@@ -72,7 +73,9 @@ final class ResolveCriticalCssArtifactAction
             'scope' => $scope->value,
             'urls' => $normalizedUrls,
         ];
-        $encodedSignature = json_encode($signature, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        // One set of styles per layout: its first page is where they are captured, not what they are for.
+        $identity = $scope === OptimizationScope::Layout ? Arr::except($signature, 'urls') : $signature;
+        $encodedSignature = json_encode($identity, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
 
         return new CriticalCssArtifactData(
             hash: hash('sha256', $encodedSignature),

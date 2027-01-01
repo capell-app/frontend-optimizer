@@ -28,7 +28,7 @@ If your developer has not set up background processing, leave **Automatic genera
 
 There is no clear button. Optimised files are rebuilt in the background, and only when the setup below is in place. Until a fresh file exists, visitors get the normal full stylesheet, so a stale or failed file does not break the page.
 
-1. After a large design or content change, open a page that looks wrong once, so its render profile is queued again.
+1. Wait. With **Automatic generation** and **Renew after an edit** on, a page is captured again ten minutes after somebody edited it, its layout or its theme. Until then it keeps the styles it had. A change to a widget that several pages share does not start this: ask your developer to run the command in the operator notes.
 2. Confirm **Enable critical CSS** and **Automatic generation** are on, and that the page's own above-the-fold setting has not been disabled.
 3. If the page still looks wrong after a few minutes, ask your developer to check the background processing and Diagnostics, using the operator notes at the end of this guide.
 
@@ -49,7 +49,8 @@ There is no clear button. Optimised files are rebuilt in the background, and onl
 | Need                                          | What to use                                                   |
 | --------------------------------------------- | ------------------------------------------------------------- |
 | Show content sooner at the top of the page    | **Enable critical CSS**                                       |
-| Keep optimised files fresh automatically      | **Automatic generation** (needs background processing set up) |
+| Make missing optimised files automatically    | **Automatic generation** (needs background processing set up) |
+| Renew optimised files after an edit           | **Renew after an edit** (needs **Automatic generation**)      |
 | Control how optimised styles are grouped      | **Profile scope**                                             |
 | Fine-tune how top-of-page styles are measured | The advanced settings, with developer guidance only           |
 
@@ -71,8 +72,9 @@ There is no clear button. Optimised files are rebuilt in the background, and onl
 
 ## Operator notes (developers)
 
-- A queue worker must be running with a `database`, `redis`, `sqs` or `beanstalkd` driver, with Node, Playwright and Chromium available to it.
+- A queue worker must be running with a `database`, `redis`, `sqs` or `beanstalkd` driver, with Node, Playwright and Chromium available to it. The commands that install them are in the [Critical CSS guide](critical-css.md).
 - Generation must not be paused for a deployment.
 - After a failed attempt the next one waits 1 minute, 5 minutes, 15 minutes, 1 hour, 6 hours, then 1 day. After 8 attempts the profile stops until repaired.
 - The scheduled repair (`status --repair --probe-storage`) runs every 30 minutes in the `production` environment only. Elsewhere, run it by hand when you need it.
 - Run `capell:frontend-optimizer:status --repair` and read the attempt and next-attempt state in Diagnostics. Once the cause is fixed, regenerate with `capell:frontend-optimizer:generate-critical-css`.
+- To renew everything at once, for example after a change to a shared widget, run `php artisan capell:frontend-optimizer:generate-critical-css --all --force` where Node and Chromium are installed. It captures every page again.

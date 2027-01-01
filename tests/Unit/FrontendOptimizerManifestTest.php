@@ -87,6 +87,7 @@ it('keeps marketplace screenshots aligned with the committed runner captures', f
         ->values();
 
     expect($marketplaceScreenshotPaths)->toBe([
+        'docs/screenshots/frontend-optimizer-close-up.webp',
         'docs/screenshots/frontend-optimizer-critical-css-page-settings.png',
     ]);
 
@@ -94,6 +95,7 @@ it('keeps marketplace screenshots aligned with the committed runner captures', f
         'docs/screenshots/frontend-optimizer-critical-css-page-settings.png',
         'docs/screenshots/frontend-optimizer-profile-assets.png',
         'docs/screenshots/frontend-optimizer-critical-css-output.png',
+        'docs/screenshots/frontend-optimizer-close-up.webp',
     ]);
 
     foreach ($marketplaceScreenshotPaths as $marketplaceScreenshotPath) {
@@ -221,6 +223,7 @@ it('declares shipped admin configurator and operational contribution metadata', 
                 '2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts',
                 '2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts',
                 '2026_12_06_000001_shorten_prefixed_frontend_optimizer_index_names',
+                '2026_12_30_000010_index_the_columns_frontend_optimizer_looks_up',
             ],
         ])
         ->and(data_get($manifest, 'commands.pauseGeneration'))->toBe('capell:frontend-optimizer:pause-generation')

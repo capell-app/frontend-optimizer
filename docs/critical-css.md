@@ -8,6 +8,15 @@ Install the package in a host Capell app with Composer:
 composer require capell-app/frontend-optimizer
 ```
 
+Then install Playwright and Chromium on the server that runs the background jobs, as the user that runs the queue worker. Use the application's own folder: anything added inside `vendor/` goes with the next `composer update`.
+
+```bash
+npm install "playwright@$(node -p "require('./vendor/capell-app/frontend-optimizer/package.json').dependencies.playwright")"
+npx playwright install chromium
+```
+
+Run both again when an update of this package asks for another Playwright version. Without them visitors keep the ordinary stylesheet and every capture fails.
+
 For local package development, use the host app's Composer repository configuration to resolve the package, then require the same package name.
 
 ## Generation Flow
@@ -31,9 +40,11 @@ depending on a queue worker:
 php artisan capell:frontend-optimizer:generate-critical-css --all
 php artisan capell:frontend-optimizer:generate-critical-css --all --verify
 php artisan capell:frontend-optimizer:generate-critical-css --artifact=<id-or-hash>
+php artisan capell:frontend-optimizer:generate-critical-css --all --force
 ```
 
-Generation skips valid existing files. `--verify` never generates: it fails when
+Generation skips valid existing files. Use `--force` to capture the pages again
+at once, for example after a change to a shared widget. `--verify` never generates: it fails when
 an artifact is missing, is not generated, has no render profile, or exceeds the
 configured inline byte limit. This makes it suitable as a release gate while the
 normal queued path remains available for runtime content changes.
@@ -109,7 +120,7 @@ Only CSS assets are considered. A stylesheet is eligible when the asset signatur
 - `base`, `head`, or `above_fold` slots unless the loading strategy is lazy, idle, or interaction.
 - `critical`, `blocking`, or `preload` loading strategies.
 
-Site-wide artifacts inspect all same-origin readable stylesheets across their coverage pages. Narrower layout/page artifacts may restrict extraction to the eligible asset paths in their signature.
+Every scope, site-wide included, takes its rules only from the eligible stylesheet paths in the artifact's signature.
 
 ## Scope And Coverage
 
@@ -151,6 +162,17 @@ Non-CMS public layouts can opt into the same generated critical-CSS pipeline by 
 Each `RouteRenderShapeData` supplies a stable `route:*` key, Laravel route name, absolute representative URLs, Vite CSS entry, and optional scalar variant metadata. Variant metadata is part of the profile signature and is the place for application-owned inputs such as theme timestamps. The route profile signature also includes the request host, built bundle digest, and the existing critical-CSS settings signature (including the inline byte budget).
 
 Matching uses Laravel's current route name, not the request URL, so query strings do not create separate profiles. If no deliverable artifact exists, no shape matches, the request is authenticated, the feature is disabled, Vite is hot, or profile preparation fails, the component returns the exact blocking Vite markup from `@vite([$bundle])`, preserving hot-client, CSP, integrity, preload, and custom-attribute behaviour. Route coverage is limited to active domains and paths owned by the current site. When bundle, budget, or variant inputs change, stale route profiles and orphaned artifacts are retired by stable route-and-host identity without crossing host boundaries. Artifact promotion continues through `InvalidateGeneratedCriticalCssCacheAction`, including the existing full-page output-cache invalidation.
+
+### After an edit
+
+An edit to a page, its translation, its layout or its theme leaves one
+`RecaptureEditedCriticalCssJob` on the queue with a delay of ten minutes. Further
+edits to the same record in that time add no job. The job queues a new capture for
+the artifacts in use that show the record and were captured before the edit. The
+file keeps its identity, and the old styles stay in use until the new ones are ready.
+Editing a layout or theme captures every page artifact that uses it. A change to a
+shared widget, menu or media item does not start a capture. Switch this off with
+`frontend_optimizer.recapture_after_edits`.
 
 Automatic generation requires a queue connection whose driver is `database`, `redis`, `sqs` or `beanstalkd`. Other drivers, including `sync`, `deferred`, `background` and `failover`, leave missing artifacts on blocking stylesheet output without claiming or dispatching generation. Deferred execution and failover to a deferred connection can still occupy the web process after the response.
 
@@ -199,6 +221,7 @@ The extension settings page is backed by `FrontendOptimizerSettings` and `Fronte
 | --------------------------------------------- | -------------------------------------------------------------------- |
 | `frontend_optimizer.enable_critical_css`      | Enables inline generated CSS.                                        |
 | `frontend_optimizer.automatic_generation`     | Queues generation when a profile is missing CSS.                     |
+| `frontend_optimizer.recapture_after_edits`    | Captures again ten minutes after an edit.                            |
 | `frontend_optimizer.profile_scope`            | Default optimisation scope.                                          |
 | `frontend_optimizer.viewports`                | Viewport width/height pairs for extraction.                          |
 | `frontend_optimizer.fold_multiplier`          | Multiplies viewport height for fold detection.                       |

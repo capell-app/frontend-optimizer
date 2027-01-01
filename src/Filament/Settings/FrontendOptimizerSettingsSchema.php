@@ -38,6 +38,11 @@ final class FrontendOptimizerSettingsSchema implements HasSchema
                             ->label(__('capell-frontend-optimizer::settings.automatic_generation')),
                         'capell-frontend-optimizer::settings.automatic_generation_helper',
                     ),
+                    HelperText::apply(
+                        Toggle::make('recapture_after_edits')
+                            ->label(__('capell-frontend-optimizer::settings.recapture_after_edits')),
+                        'capell-frontend-optimizer::settings.recapture_after_edits_helper',
+                    ),
                 ]),
             Section::make(__('capell-frontend-optimizer::settings.advanced'))
                 ->key('advanced', isInheritable: false)
@@ -48,9 +53,12 @@ final class FrontendOptimizerSettingsSchema implements HasSchema
                     Select::make('profile_scope')
                         ->label(__('capell-frontend-optimizer::settings.profile_scope'))
                         ->helperText(__('capell-frontend-optimizer::settings.profile_scope_helper'))
-                        ->options(collect(OptimizationScope::cases())->mapWithKeys(
-                            static fn (OptimizationScope $scope): array => [$scope->value => $scope->name],
-                        )->all())
+                        ->options([
+                            OptimizationScope::Site->value => __('capell-frontend-optimizer::settings.scope_site'),
+                            OptimizationScope::Layout->value => __('capell-frontend-optimizer::settings.scope_layout'),
+                            OptimizationScope::PageUrl->value => __('capell-frontend-optimizer::settings.scope_page'),
+                            OptimizationScope::RenderProfile->value => __('capell-frontend-optimizer::settings.scope_render_profile'),
+                        ])
                         ->default(OptimizationScope::PageUrl->value),
                     TextInput::make('max_inline_css_bytes')
                         ->label(__('capell-frontend-optimizer::settings.max_inline_css_bytes'))

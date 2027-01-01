@@ -12,6 +12,8 @@ return [
     'scope_pending' => 'Nicht gespeicherte Bereichsänderung',
     'automatic_generation' => 'Automatische Generierung',
     'automatic_generation_helper' => 'Die Generierung von Critical CSS in die Warteschlange stellen, wenn für ein Renderprofil kein generiertes CSS vorhanden ist.',
+    'recapture_after_edits' => 'Nach einer Änderung erneuern',
+    'recapture_after_edits_helper' => 'Wenn jemand eine Seite, ein Layout oder ein Theme ändert, werden die Styles für den ersten Bildschirm zehn Minuten später neu erstellt. Alle Änderungen in dieser Zeit kosten eine Erfassung. Dafür muss die automatische Generierung eingeschaltet sein.',
     'critical_css' => 'Critical CSS',
     'advanced' => 'Erweitert',
     'disable_critical_css' => 'Above-the-fold-CSS deaktivieren',

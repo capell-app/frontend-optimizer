@@ -4,6 +4,17 @@ All notable changes to `capell-app/frontend-optimizer` will be documented in thi
 
 ## Unreleased
 
+- Making the styles of an edited page again is tried three times. When it still fails, the log names the page.
+- An edit to a page, its layout or its theme makes its first-screen styles again by itself. Edits are gathered for ten minutes, so many of them cost one capture. **Renew after an edit** in the settings switches it off. Run the new settings migration.
+- `capell:frontend-optimizer:generate-critical-css --force` captures pages again although their files are valid.
+- A page on which critical CSS is switched off keeps all its stylesheets, also where styles are shared by a layout or a site.
+- Styles come from the Vite development server while it runs.
+- With one set of styles per layout, all pages of the layout use the same set. With one set per site, the set is used.
+- The settings name each way of grouping pages in plain words, in English and German.
+- A release of a large site takes less time: a capture no longer reads every page's profile when no job has failed.
+- The check of critical CSS for a whole site reads the addresses of its pages together instead of page by page.
+- The pages of every site on an installation keep their styles. Before, a site at a domain other than the one in `APP_URL` could lose all its stylesheets and scripts.
+- Lists, clean-ups and links between tables find their rows through an index. Run the new migration.
 - Critical CSS for a whole site, and the clean-up of old render profiles, keep working after an extension with its own pages is uninstalled.
 - Critical CSS for a whole site no longer fails the second time its pages are looked up within a minute under Laravel's default cache setting (`cache.serializable_classes` set to `false`).
 - A failed critical CSS capture no longer leaves secrets in its run message, log line or queued job. Addresses with any scheme (`ws://`, `wss://`) or none (`host/path`, `host:8443`, `//host/path`), `Cookie`, `Set-Cookie` and `Authorization` headers, and values under keys such as `access_token`, `client_secret`, `signature` and `cookie`, quoted or not, are replaced with `[redacted]`.

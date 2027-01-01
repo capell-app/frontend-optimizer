@@ -64,57 +64,59 @@ final class ResolveCriticalCssUrlStatusesAction
         $seenSelections = [];
         $seenUrls = [];
 
-        FrontendRenderProfile::query()
+        $profiles = FrontendRenderProfile::query()
             ->with('criticalCssArtifact')
             ->latest('last_selected_at')
             ->latest('id')
-            ->get()
-            ->each(function (FrontendRenderProfile $profile) use ($statuses, &$retiredUrls, &$seenSelections, &$seenUrls): void {
-                $artifact = $profile->criticalCssArtifact;
+            ->get();
+        $this->canonicalPageUrlMatcher->prime($this->pagesOf($profiles));
 
-                if (! $artifact instanceof FrontendCriticalCssArtifact) {
-                    return;
-                }
+        $profiles->each(function (FrontendRenderProfile $profile) use ($statuses, &$retiredUrls, &$seenSelections, &$seenUrls): void {
+            $artifact = $profile->criticalCssArtifact;
 
-                if ($this->retiredBuildAssets->isRetired($profile)) {
-                    if (! $this->criticalCssSettings->profileDisablesCriticalCss($profile->signature)) {
-                        foreach ($this->urls($artifact) as $url) {
-                            if ($this->urlIsCurrentlyPublic($profile, $url)) {
-                                $retiredUrls[$url] = true;
-                            }
+            if (! $artifact instanceof FrontendCriticalCssArtifact) {
+                return;
+            }
+
+            if ($this->retiredBuildAssets->isRetired($profile)) {
+                if (! $this->criticalCssSettings->profileDisablesCriticalCss($profile->signature)) {
+                    foreach ($this->urls($artifact) as $url) {
+                        if ($this->urlIsCurrentlyPublic($profile, $url)) {
+                            $retiredUrls[$url] = true;
                         }
                     }
-
-                    return;
                 }
 
-                $selectionKey = $profile->selection_key
-                    ?? $this->selectionKey->resolve($profile->scope, $profile->signature);
+                return;
+            }
 
-                if (isset($seenSelections[$selectionKey])) {
-                    return;
-                }
+            $selectionKey = $profile->selection_key
+                ?? $this->selectionKey->resolve($profile->scope, $profile->signature);
 
-                $seenSelections[$selectionKey] = true;
-                $urls = $this->urls($artifact);
+            if (isset($seenSelections[$selectionKey])) {
+                return;
+            }
 
-                if ($this->criticalCssSettings->profileDisablesCriticalCss($profile->signature)) {
-                    foreach ($urls as $url) {
-                        $seenUrls[$url] = true;
-                    }
+            $seenSelections[$selectionKey] = true;
+            $urls = $this->urls($artifact);
 
-                    return;
-                }
-
+            if ($this->criticalCssSettings->profileDisablesCriticalCss($profile->signature)) {
                 foreach ($urls as $url) {
-                    if (isset($seenUrls[$url]) || ! $this->urlIsCurrentlyPublic($profile, $url)) {
-                        continue;
-                    }
-
                     $seenUrls[$url] = true;
-                    $statuses->push($this->status($artifact, $url));
                 }
-            });
+
+                return;
+            }
+
+            foreach ($urls as $url) {
+                if (isset($seenUrls[$url]) || ! $this->urlIsCurrentlyPublic($profile, $url)) {
+                    continue;
+                }
+
+                $seenUrls[$url] = true;
+                $statuses->push($this->status($artifact, $url));
+            }
+        });
 
         return [
             'statuses' => $statuses->sortBy('url')->values(),
@@ -123,6 +125,26 @@ final class ResolveCriticalCssUrlStatusesAction
                 $this->publicUrlState->isPublic(...),
             )),
         ];
+    }
+
+    /**
+     * @param  Collection<int, FrontendRenderProfile>  $profiles
+     * @return list<array{string, int|string}>
+     */
+    private function pagesOf(Collection $profiles): array
+    {
+        $pages = [];
+
+        foreach ($profiles as $profile) {
+            $pageId = data_get($profile->signature, 'context.page.id');
+            $pageType = data_get($profile->signature, 'context.page.type');
+
+            if (is_string($pageType) && (is_int($pageId) || is_string($pageId))) {
+                $pages[] = [$pageType, $pageId];
+            }
+        }
+
+        return $pages;
     }
 
     private function urlIsCurrentlyPublic(FrontendRenderProfile $profile, string $url): bool

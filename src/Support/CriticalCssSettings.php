@@ -39,6 +39,12 @@ final class CriticalCssSettings
         return $this->enabled() && $this->setting('automatic_generation', true);
     }
 
+    /** Whether an edit to a page, layout or theme makes its styles again. */
+    public function recapturesAfterEdits(): bool
+    {
+        return $this->automaticGenerationEnabled() && $this->setting('recapture_after_edits', true);
+    }
+
     public function scope(): OptimizationScope
     {
         $scope = $this->setting('profile_scope', (string) config('capell-frontend-optimizer.scope', OptimizationScope::PageUrl->value));

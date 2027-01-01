@@ -60,6 +60,7 @@ final class FrontendOptimizerServiceProviderTest extends FrontendOptimizerTestCa
             '2026_07_22_000001_add_recovery_state_to_frontend_critical_css_artifacts',
             '2026_07_26_000001_add_recovery_generator_fingerprint_to_frontend_critical_css_artifacts',
             '2026_12_06_000001_shorten_prefixed_frontend_optimizer_index_names',
+            '2026_12_30_000010_index_the_columns_frontend_optimizer_looks_up',
         ]);
 
         foreach ($package->migrationFileNames as $migrationFileName) {

@@ -66,6 +66,13 @@ final class ForgetSupersededCriticalCssFailedJobsAction
             return 0;
         }
 
+        // Asked first: what follows reads every page's profile and file, after each capture.
+        $failedJobs = ResolveFailedCriticalCssGenerationJobsAction::run();
+
+        if ($failedJobs->isEmpty()) {
+            return 0;
+        }
+
         $profiles = FrontendRenderProfile::query()->get();
         $profilesById = $profiles->keyBy('id');
         $currentProfiles = $profiles
@@ -87,12 +94,6 @@ final class ForgetSupersededCriticalCssFailedJobsAction
             if ($status->artifactId === $freshArtifact->id && $status->state->isDeliverable()) {
                 $currentUrls[] = $status->url;
             }
-        }
-
-        $failedJobs = ResolveFailedCriticalCssGenerationJobsAction::run();
-
-        if ($failedJobs->isEmpty()) {
-            return 0;
         }
 
         $staleArtifactIds = $failedJobs->pluck('artifactId')->unique()->values()->all();

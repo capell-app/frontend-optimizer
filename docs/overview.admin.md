@@ -36,6 +36,6 @@ Keep the scheduler running. The daily `capell:frontend-optimizer:prune-profiles`
 ## Good to know
 
 - Generated artifacts are refreshed automatically as needed; there is no manual "clear optimised files" control.
-- Changes to the relevant page, layout, site, theme, asset graph, coverage, or extraction settings create a new artifact identity. The old artifact is retained until pruning rather than being overwritten in place.
+- A different page, layout, site or theme, or a change to the asset graph, coverage or extraction settings, creates a new artifact identity. Editing the same page, layout or theme keeps the identity and captures it again ten minutes later. Run `capell:frontend-optimizer:generate-critical-css --all --force` to renew everything at once. The old artifact is retained until pruning rather than being overwritten in place.
 - Turn Critical CSS off for a page type only when you have verified that its generated output is unsuitable. The full stylesheet remains the fallback.
 - This package optimises delivery; it does not replace the normal cache controls available elsewhere in Capell.
